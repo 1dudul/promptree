@@ -1114,7 +1114,8 @@ async function submitRefine() {
           <div
             v-if="node.isRoot"
             class="w-full h-full rounded-xl bg-[var(--text-primary)] text-[var(--bg-surface)] px-3.5 flex items-center justify-between gap-2 shadow-[0_4px_14px_rgba(0,0,0,0.12)] transition-all"
-            :class="dropTargetId === node.id ? 'ring-2 ring-emerald-400 scale-[1.03]' : ''"
+            :class="[draggingNodeId ? 'drop-surface' : '', dropTargetId === node.id ? 'ring-2 ring-emerald-400 scale-[1.03]' : '']"
+            @dragenter="onNodeDragOver($event, node)"
             @dragover="onNodeDragOver($event, node)"
             @dragleave="onNodeDragLeave(node)"
             @drop="onNodeDrop($event, node)"
@@ -1152,11 +1153,12 @@ async function submitRefine() {
               expandingNodeId === node.id ? 'ring-2 ring-emerald-500/40' : '',
               searchMatchIds.has(node.id) ? 'ring-2 ring-amber-400' : '',
               dropTargetId === node.id ? 'ring-2 ring-emerald-500 border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30 scale-[1.03]' : '',
-              draggingNodeId === node.id ? 'opacity-40' : '',
+              draggingNodeId === node.id ? 'opacity-40' : draggingNodeId ? 'drop-surface' : '',
             ]"
             @click.stop="handleCardClick(node)"
             @dblclick.stop="startEditNode(node)"
             @dragstart="onNodeDragStart($event, node)"
+            @dragenter="onNodeDragOver($event, node)"
             @dragover="onNodeDragOver($event, node)"
             @dragleave="onNodeDragLeave(node)"
             @drop="onNodeDrop($event, node)"
@@ -1469,6 +1471,9 @@ async function submitRefine() {
   </div>
 </template>
 <style scoped>
+/* Keep the card as the drop target across its title, preview and controls.
+   Changing targets under the pointer can cancel a drop on Linux Chromium. */
+.drop-surface :deep(*) { pointer-events: none; }
 .map-chip{background:var(--bg-surface);padding:8px 12px;border:1px solid var(--border-hairline);border-radius:10px;box-shadow:0 2px 10px #13182008;cursor:pointer}
 .map-chip:hover{border-color:var(--border-strong)}
 .branch-group{background:color-mix(in srgb,var(--branch-color) 6%,var(--bg-surface))}
