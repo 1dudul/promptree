@@ -47,7 +47,7 @@ jobs:
         run: node --test packages/web/tests/treeLayout.test.mjs
       - name: Verify desktop workflows with local API fixtures
         if: runner.os == 'Linux'
-        run: xvfb-run -a pnpm test:desktop
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" pnpm test:desktop
       - name: Verify quick polish and simulated Windows text selection
         if: runner.os == 'Windows'
         run: pnpm test:quick

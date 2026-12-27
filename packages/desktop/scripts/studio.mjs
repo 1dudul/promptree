@@ -337,24 +337,41 @@ try {
     assert.equal(linked.relations[0].type, 'sync');
     await click('map-layout');
     await click('map-layout');
-    const dragNodes = page.locator('[draggable=true]');
-    const from = dragNodes.filter({ hasText: '进度控制' }).first();
-    const to = dragNodes.filter({ hasText: '歌词展示' }).first();
-    await from.hover(); // Wait for layout changes and the hover toolbar before measuring.
-    const source = await from.boundingBox();
-    const target = await to.boundingBox();
-    await page.mouse.move(source.x + source.width - 14, source.y + source.height - 5);
+    // Use the actual endpoints, even if another card mentions their labels.
+    // Start on card padding. Shift on a nested text layer may select text
+    // instead of initiating a native drag, depending on font metrics and scale.
+    const source = linked.tree[0].children[0];
+    const target = linked.tree[1];
+    const cardFor = (id) => page.locator('[draggable=true][data-node-id="' + id + '"]');
+    await cardFor(source.id).hover();
+    const start = await cardFor(source.id).evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const y = Math.floor(rect.top + rect.height / 2);
+      for (const inset of [6, 4, 8]) {
+        const x = Math.floor(rect.right - inset);
+        if (document.elementFromPoint(x, y) === el) return { x, y };
+      }
+      throw new Error('Drag source is covered');
+    });
+    const end = await cardFor(target.id).boundingBox();
+    const x = end.x + end.width / 2, y = end.y + end.height / 2;
+    await page.mouse.move(start.x, start.y);
     await page.keyboard.down('Shift');
-    await page.mouse.down();
-    await page.mouse.move(source.x + source.width - 26, source.y + source.height - 5, { steps: 4 });
-    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 18 });
-    await page.mouse.move(target.x + target.width / 2 + 3, target.y + target.height / 2);
-    await page.mouse.up();
-    await page.keyboard.up('Shift');
+    try {
+      await page.mouse.down();
+      await page.mouse.move(start.x - 16, start.y, { steps: 5 });
+      await page.mouse.move(x, y, { steps: 20 });
+      await page.mouse.move(x + 3, y);
+      await page.mouse.up();
+    } finally {
+      await page.keyboard.up('Shift');
+    }
     await click('link-dataflow');
     await click('map-link-confirm');
-    assert.equal((await session()).relations.length, 2);
-    assert.deepEqual((await session()).tree, linked.tree);
+    const afterDrag = await session();
+    assert.equal(afterDrag.relations.length, 2);
+    assert.ok(afterDrag.relations.some(r => r.type === 'dataflow' && r.fromId === source.id && r.toId === target.id));
+    assert.deepEqual(afterDrag.tree, linked.tree);
     await click('map-undo');
     await openCard('进度控制');
     await click('map-neighbor');

@@ -37,6 +37,6 @@ jobs:
 
       - name: Exercise the three prompt workflows against a loopback API
         run: |
-          xvfb-run -a pnpm test:desktop
+          xvfb-run -a -s "-screen 0 1600x1000x24" pnpm test:desktop
           xvfb-run -a pnpm test:discovery
           xvfb-run -a pnpm test:languages
