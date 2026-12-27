@@ -1,3 +1,7 @@
+import { bilingualPrompt, matchesPromptLanguage, outputLanguage, splitBilingual } from './output-language.js';
+import { revisionWarnings } from './fidelity.js';
+import { extractPromptVariables } from './export.js';
+import { inferIntent, isIntent, type Intent } from './intent.js';
 import { allNodes, relationKey, validateTree } from './graph.js';
 import type { SessionRecord } from './types.js';
 import type {
@@ -25,6 +29,28 @@ export const CHILDREN_JSON_DELIMITER = '<<<CHILDREN_JSON>>>';
 let nodeSeq = 1;
 export function createNodeId(prefix = 'n'): string {
   return `${prefix}_${Date.now().toString(36)}_${(nodeSeq++).toString(36)}`;
+}
+
+// Repair only unescaped whitespace inside a JSON string. Keep quoted punctuation
+// and user-supplied escapes intact, even if they look like a trailing comma.
+function cleanJsonWhitespace(value: string) {
+  let quoted = false;
+  let result = '';
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i];
+    if (quoted && c === '\\' && i + 1 < value.length) {
+      result += c + value[++i];
+      continue;
+    }
+    if (c === '"') quoted = !quoted;
+    if (!quoted && c === ',') {
+      let j = i + 1;
+      while (j < value.length && /\s/.test(value[j])) j++;
+      if (value[j] === '}' || value[j] === ']') continue;
+    }
+    result += quoted && c === '\n' ? '\\n' : quoted && c === '\r' ? '\\r' : quoted && c === '\t' ? '\\t' : c;
+  }
+  return result;
 }
 
 /**
@@ -65,7 +91,7 @@ export function extractJsonObject(raw: string): Record<string, unknown> | null {
         return parsed as Record<string, unknown>;
       }
     } catch {
-      const noTrailing = slice.replace(/,\s*([}\]])/g, '$1');
+      const noTrailing = cleanJsonWhitespace(slice);
       try {
         const parsed = JSON.parse(noTrailing);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -80,7 +106,21 @@ export function extractJsonObject(raw: string): Record<string, unknown> | null {
   return null;
 }
 
-export function normalizeFeatureNodes(rawList: unknown[], depth = 0): FeatureNode[] {
+import type { Evidence, MapSource } from './types.js';
+
+// Only copy verifiable quotes. Titles and links come from the selected sources,
+// never from the model. PDF layout often injects whitespace between glyphs.
+function readEvidence(value: unknown, sources: MapSource[]): Evidence | undefined {
+  const item = value as {source?: string;quote?:string};
+  if (typeof item?.source !== 'string' || !/^S[1-9]\d*$/.test(item.source) || typeof item.quote !== 'string') return;
+  const source = sources[Number(item.source.slice(1))-1];
+  const normalize = (s:string) => s.normalize('NFKC').replace(/\s+/g,'');
+  const quote = item.quote.trim();
+  if (!source || normalize(quote).length<4 || quote.length>180 || !normalize(source.text).includes(normalize(quote))) return;
+  return {title:source.title,quote,url:source.url};
+}
+
+export function normalizeFeatureNodes(rawList: unknown[], depth = 0, captureIdeas = true, sources: MapSource[] = []): FeatureNode[] {
   if (!Array.isArray(rawList) || depth > 8) return [];
 
   return rawList
@@ -90,6 +130,7 @@ export function normalizeFeatureNodes(rawList: unknown[], depth = 0): FeatureNod
         return {
           id: createNodeId(),
           label: item.trim(),
+          ...(captureIdeas && { idea: item.trim(), originalIdea: item.trim() }),
           prompt: item.trim(),
           checked: true,
           expanded: depth < 2,
@@ -105,24 +146,40 @@ export function normalizeFeatureNodes(rawList: unknown[], depth = 0): FeatureNod
             : '';
       const note =
         typeof o.note === 'string' && o.note.trim() ? o.note.trim() : undefined;
+      const idea = captureIdeas && typeof o.idea === 'string' ? o.idea.trim() : '';
       const prompt =
         typeof o.prompt === 'string' && o.prompt.trim()
           ? o.prompt.trim()
-          : note ?? label;
+          : idea || note || label;
       const children = normalizeFeatureNodes(
         Array.isArray(o.children) ? o.children : [],
-        depth + 1
+        depth + 1,
+        captureIdeas, sources
       );
-      const checked =
-        typeof o.checked === 'boolean' ? o.checked : true;
+      const clarification = readClarification(o.clarification);
+      const pending = captureIdeas && (o.basis === 'choice' || o.basis === 'suggestion' || !!clarification);
+      // A provider can return a whole proposed branch despite the leaf schema.
+      // Each descendant remains a separate decision, even after its parent is accepted.
+      if (pending) {
+        for (const child of allNodes(children)) {
+          child.checked = false;
+          child.pendingIdea ??= child.clarification ? 'question' : 'suggestion';
+        }
+      }
+      const reason = typeof o.reason === 'string' ? o.reason.trim().slice(0,180) : '';
+      const checked = !pending && o.checked !== false;
 
       return {
         id: typeof o.id === 'string' && o.id ? o.id : createNodeId(),
         label,
         note,
-        prompt,
+        evidence: readEvidence(o.evidence,sources),
+        ...(pending && {pendingIdea:clarification ? 'question' as const : 'suggestion' as const}),
+        ...(pending && reason && {suggestionReason:reason}),
+        ...(captureIdeas && { idea: idea || prompt, originalIdea: idea || prompt }),
+        prompt: captureIdeas && typeof o.promptZh==='string' && o.promptZh.trim() ? bilingualPrompt(o.promptZh,prompt) : prompt,
         checked: checked || children.some(c => c.checked),
-        clarification: readClarification(o.clarification),
+        clarification,
         criteria: Array.isArray(o.criteria) ? o.criteria.filter((v): v is string => typeof v === 'string' && !!v.trim()).slice(0, 20) : undefined,
         expanded: depth < 2,
         children,
@@ -224,7 +281,7 @@ export function normalizeRelations(
 export function serializeRelationsToText(
   relations: NodeRelation[],
   nodes: FeatureNode[],
-  options: { onlyChecked?: boolean } = {}
+  options: { onlyChecked?: boolean; en?:boolean } = {}
 ): string {
   if (!relations.length) return '';
   const { byId } = flattenNodeLookup(nodes);
@@ -234,8 +291,13 @@ export function serializeRelationsToText(
     const from = byId.get(rel.fromId);
     const to = byId.get(rel.toId);
     if (!from || !to) continue;
-    if (options.onlyChecked && (!from.checked || !to.checked)) continue;
+    if (options.onlyChecked && (from.pendingIdea || to.pendingIdea || !from.checked || !to.checked)) continue;
 
+    if (options.en) {
+      const verbs:Record<string,string>={depends:'depends on',sync:'stays in sync with',conflict:'conflicts with',dataflow:'passes data to'};
+      lines.push('- '+from.label+' '+(verbs[rel.type]??'relates to')+' '+to.label+(rel.label?' ('+rel.label+')':''));
+      continue;
+    }
     const typeName = getRelationLabel(rel.type);
     const arrow = rel.type === 'conflict' || rel.type === 'sync' ? '⇄' : '→';
     const detail = rel.label ? `（${rel.label}）` : '';
@@ -245,7 +307,63 @@ export function serializeRelationsToText(
   return lines.join('\n');
 }
 
-export function parseTreeDecomposeOutput(fullText: string): TreeDecomposeResult {
+// Duration defaults are easy to mistake for confirmed user constraints. Keep a
+// model-suggested interval available as an option, never as an automatic choice.
+function reviewDurations(nodes: FeatureNode[], source: string, en: boolean) {
+  const durations = (text: string) => Array.from(text.normalize('NFKC')
+    .replace(/\\(?:mathrm|text|operatorname)\s*\{\s*(ms|s|h|秒|分钟)\s*\}/gi, '$1')
+    .replace(/\\[,;!]/g,' ').matchAll(/(\d+(?:\.\d+)?)\s*(毫秒|秒钟?|分钟|小时|milliseconds?\b|seconds?\b|minutes?\b|hours?\b|mins?\b|secs?\b|ms\b|s\b|h\b)/gi), m => {
+    const unit = m[2].toLowerCase();
+    return Number(m[1]) + (/^(毫秒|ms|millisecond)/.test(unit) ? 'ms' : /^(秒|s)/.test(unit) ? 's' : /^(分钟|m)/.test(unit) ? 'min' : 'h');
+  });
+  const known = new Set(durations(source));
+  const unsupported = (text: string) => durations(text).some(d => parseFloat(d) > 0 && !known.has(d));
+  for (const n of allNodes(nodes)) {
+    if (!unsupported([n.label, n.idea, n.prompt, ...(n.criteria ?? [])].join(' '))) continue;
+    const suggestion = n.prompt;
+    if (unsupported(n.label)) n.label = en ? 'Timing' : '时长设置';
+    n.checked = n.children.some(child => child.checked);
+    if (!n.children.length) n.pendingIdea='question';
+    n.originalPrompt = suggestion;
+    n.prompt = n.idea = n.label;
+    delete n.criteria;
+    n.clarification ??= {
+      question: en ? 'What timing should apply?' : '采用什么时长方案？',
+      options: suggestion.length <= 80 ? [suggestion] : [], multiple: false, status: 'pending',
+    };
+  }
+}
+
+// Some providers return a flat node table with child ids. Reconnect each row
+// once, ignoring dangling references, duplicate parents and cyclic edges.
+function resolveChildIds(rows: unknown[]): unknown[] {
+  type Row = {id?:unknown;children?:unknown};
+  const index = new Map<string, Row>();
+  for (const item of rows) {
+    const row = item as Row;
+    if (typeof row?.id === 'string' && row.id) index.set(row.id,row);
+  }
+  const owner = new Map<Row, Row>();
+  for (const item of rows) {
+    const row = item as Row;
+    if (!Array.isArray(row?.children)) continue;
+    row.children = row.children.flatMap((child:unknown):unknown[]=>{
+      if (typeof child !== 'string') return [child];
+      const target = index.get(child);
+      if (!target) return /^(?:n|node)[_-]?\d+$/i.test(child) ? [] : [child];
+      if (owner.has(target)) return [];
+      let depth = 0;
+      for (let parent: Row | undefined = row; parent; parent = owner.get(parent)) {
+        if (parent === target || ++depth > 8) return [];
+      }
+      owner.set(target,row);
+      return [target];
+    });
+  }
+  return rows.filter(row=>!owner.has(row as Row));
+}
+
+export function parseTreeDecomposeOutput(fullText: string, captureIdeas = true, source?: string, en = false, sources: MapSource[] = []): TreeDecomposeResult {
   // Capture optional <think> content as part of thinking if model uses reasoning tags
   const thinkMatches = Array.from(fullText.matchAll(/<think>([\s\S]*?)<\/think>/gi))
     .map((m) => m[1].trim())
@@ -271,9 +389,13 @@ export function parseTreeDecomposeOutput(fullText: string): TreeDecomposeResult 
     (obj && Array.isArray(obj.nodes) && obj.nodes) ||
     (obj && Array.isArray(obj.tree) && obj.tree) ||
     [];
-  const nodes = normalizeFeatureNodes(rawNodes);
+  const nodes = normalizeFeatureNodes(captureIdeas ? resolveChildIds(rawNodes) : rawNodes, 0, captureIdeas, sources);
+  if (captureIdeas && source !== undefined) reviewDurations(nodes, source, en);
   let questions = 0;
-  for (const n of allNodes(nodes)) if (n.clarification && ++questions > 3) delete n.clarification;
+  for (const n of allNodes(nodes)) if (n.clarification && ++questions > 3) {
+    delete n.clarification;
+    if (n.pendingIdea==='question') n.pendingIdea='suggestion';
+  }
   const rawRelations =
     (obj && Array.isArray(obj.relations) && obj.relations) ||
     (obj && Array.isArray(obj.edges) && obj.edges) ||
@@ -298,7 +420,7 @@ export function parseTreeDecomposeOutput(fullText: string): TreeDecomposeResult 
   };
 }
 
-export function parseNodeExpandOutput(fullText: string): NodeExpandResult {
+export function parseNodeExpandOutput(fullText: string, captureIdeas=false): NodeExpandResult {
   const withoutThink = fullText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   const markerIdx =
     withoutThink.indexOf(CHILDREN_JSON_DELIMITER) !== -1
@@ -328,7 +450,7 @@ export function parseNodeExpandOutput(fullText: string): NodeExpandResult {
 
   return {
     thinking: thinking || '已围绕该节点拆出更细粒度的可组合子项。',
-    children: normalizeFeatureNodes(rawChildren, 1),
+    children: normalizeFeatureNodes(rawChildren, 1, captureIdeas),
   };
 }
 
@@ -337,14 +459,14 @@ export function parseNodeExpandOutput(fullText: string): NodeExpandResult {
  */
 export function serializeTreeToOutline(
   nodes: FeatureNode[],
-  options: { onlyChecked?: boolean } = {},
+  options: { onlyChecked?: boolean; en?:boolean } = {},
   depth = 0
 ): string {
   const lines: string[] = [];
   const indent = '  '.repeat(depth);
 
   for (const node of nodes) {
-    if (options.onlyChecked && (node.decision === 'excluded' || node.decision === 'undecided')) continue;
+    if (options.onlyChecked && (node.pendingIdea || node.decision === 'excluded' || node.decision === 'undecided')) continue;
     const childText = serializeTreeToOutline(node.children, options, depth + 1);
     const hasIncludedChild = Boolean(childText);
 
@@ -353,15 +475,15 @@ export function serializeTreeToOutline(
     }
 
     const mark = options.onlyChecked ? '-' : node.checked ? '- [x]' : '- [ ]';
-    const detailText = node.prompt?.trim()
+    const detailText = options.onlyChecked && (!node.checked || node.prompt?.trim() === node.label.trim()) ? '' : node.prompt?.trim()
       ? `\n${indent}  > ${node.prompt.trim().replace(/\n/g, `\n${indent}  > `)}`
       : node.note
         ? `（${node.note}）`
         : '';
     lines.push(`${indent}${mark} **${node.label}**${detailText}`);
     if (!options.onlyChecked) lines.push(indent + '  ID=' + node.id + ' · ' + (node.decision ?? 'auto'));
-    for (const item of node.criteria ?? []) lines.push(indent + '  - 验收：' + item);
-    if (node.files?.length) lines.push(indent + '  - 相关文件：' + node.files.join(', '));
+    if (!options.onlyChecked || node.checked) for (const item of node.criteria ?? []) lines.push(indent + (options.en ? '  - Check ' : '  - 验收：') + item);
+    if ((!options.onlyChecked || node.checked) && node.files?.length) lines.push(indent + (options.en ? '  - Files ' : '  - 相关文件：') + node.files.join(', '));
     if (childText) {
       lines.push(childText);
     }
@@ -378,9 +500,7 @@ export function serializeTreeToOutline(
 export function parsePartialTreeNodes(rawBuffer: string): FeatureNode[] {
   const withoutThink = rawBuffer.replace(/<think>[\s\S]*?<\/think>/gi, '');
   const idx = withoutThink.indexOf(TREE_JSON_DELIMITER);
-  if (idx === -1) return [];
-
-  let slice = withoutThink.slice(idx + TREE_JSON_DELIMITER.length).trim();
+  let slice = (idx === -1 ? withoutThink : withoutThink.slice(idx + TREE_JSON_DELIMITER.length)).trim();
   slice = slice.replace(/^```(?:json)?\s*/i, '');
   const firstBrace = slice.indexOf('{');
   if (firstBrace === -1) return [];
@@ -457,28 +577,89 @@ export function parsePartialTreeNodes(rawBuffer: string): FeatureNode[] {
   return [];
 }
 
-/**
- * Deterministic 0ms instant prompt assembler from the user's checked tree & per-node prompts.
- * Guarantees zero detail loss and immediate usability before optional AI deep polishing.
- */
+// Keep the original goal visible, but avoid expanding long material twice when the
+// selected task already inserts it. Never rewrite a user's selected node text.
+function taskGoal(raw: string, outline: string) {
+  const references = new Set(extractPromptVariables(outline));
+  return raw.trim().replace(/\{\{\s*([^{}\r\n]+?)\s*\}\}/g, (token,key:string) =>
+    references.has(key.trim()) ? key.trim() : token);
+}
+
+// Preserve a missing source or literal in older drafts. Once the author changes
+// scope, replaying the original could reintroduce an unchecked or revised task.
+function taskIntro(raw:string,selected:string,tree:FeatureNode[]) {
+  const input=raw.trim();
+  if (!input || selected.includes(input)) return '';
+  const committed=allNodes(tree).filter(n=>!n.pendingIdea);
+  if (committed.some(n=>!n.checked || n.decision==='excluded' || n.decision==='undecided' ||
+    n.originalPrompt!==undefined && n.originalPrompt!==n.prompt || n.originalIdea!==undefined && n.originalIdea!==n.idea && !n.clarification)) return '';
+  const included=new Set(extractPromptVariables(selected));
+  const absentVariable=extractPromptVariables(input).some(key=>!included.has(key));
+  if (absentVariable || revisionWarnings(input,selected).length) return taskGoal(input,selected);
+  const meaningful=(s:string)=>s.toLowerCase().replace(/[\p{P}\p{S}\s]/gu,'');
+  const source=meaningful(input), draft=meaningful(selected);
+  if (!source || draft.includes(source)) return '';
+  // Raw context can be the only mention of the subject in a legacy outline.
+  const overlap=Array.from(input.toLowerCase().matchAll(/[a-z0-9]{3,}|(?=([\u3400-\u9fff]{2}))/g),m=>m[1] || m[0]);
+  if (overlap.length && !overlap.some(word=>draft.includes(word))) return taskGoal(input,selected);
+  if (input.length>160 && draft.length<source.length*0.65) return taskGoal(input,selected);
+  return '';
+}
+
 export function assemblePromptFromTree(params: {
   rawInput: string;
+  intent?: Intent;
+  language?: 'en' | 'zh';
   nodes: FeatureNode[];
   relations?: NodeRelation[];
 }): string {
-  const checkedOutline = serializeTreeToOutline(params.nodes, { onlyChecked: true });
-  const relationsText = serializeRelationsToText(
-    params.relations ?? [],
-    params.nodes,
-    { onlyChecked: true }
-  );
+  const intent = isIntent(params.intent) ? params.intent : inferIntent(params.rawInput);
+  if (intent !== 'task' && params.nodes.length) {
+    const parts: string[] = [];
+    const visible: FeatureNode[] = [];
+    function visit(nodes: FeatureNode[]) {
+      for (const n of nodes) {
+        if (n.pendingIdea || n.decision === 'excluded' || n.decision === 'undecided') continue;
+        if (n.checked) {
+          visible.push(n);
+          if (n.prompt.trim()) parts.push(n.prompt.trim());
+          const answer = n.clarification?.status === 'answered' && n.clarification.answer;
+          if (answer && !n.prompt.includes(answer)) parts.push(answer);
+        }
+        visit(n.children);
+      }
+    }
+    visit(params.nodes);
+    const ids = new Set(visible.map(n => n.id));
+    for (const link of params.relations ?? []) {
+      if (ids.has(link.fromId) && ids.has(link.toId) && link.label?.trim() && !parts.includes(link.label.trim())) parts.push(link.label.trim());
+    }
+    return parts.join('\n\n');
+  }
   if (!params.nodes.length) return params.rawInput.trim();
-  const constraints = decisionConstraints(params.nodes, params.relations ?? []);
-  if (!checkedOutline.trim()) return '未选择任何模块，请勿执行。' + constraints;
-  const relBlock = relationsText
-    ? `\n\n# 模块间关系与协作约束\n${relationsText}`
-    : '';
-  return `# 任务目标\n${params.rawInput.trim()}\n\n# 已选模块与具体要求\n${checkedOutline}${relBlock}${constraints}\n\n# 执行要求\n- 严格落实以上已勾选模块与各自要求，并遵守上述模块间依赖、数据流、互斥与联动关系。\n- 未列出的无关改动不要擅自添加，完成后逐项核对再交付。`;
+  const en=params.language==='en';
+  const selected:FeatureNode[]=[];
+  function collect(nodes:FeatureNode[]) {
+    for (const n of nodes) {
+      if (n.pendingIdea || n.decision==='excluded' || n.decision==='undecided') continue;
+      if (n.checked) selected.push(n);
+      collect(n.children);
+    }
+  }
+  collect(params.nodes);
+  const constraints=decisionConstraints(params.nodes,params.relations??[],en);
+  if (!selected.length) return (en?'Nothing selected. Do not proceed.':'未选择任何模块，请勿执行。')+constraints;
+  const options={onlyChecked:true,en};
+  const ids=new Set(selected.map(n=>n.id));
+  const relationsText=serializeRelationsToText((params.relations??[]).filter(r=>ids.has(r.fromId) && ids.has(r.toId)),params.nodes,options);
+  const prompts=selected.map(n=>n.prompt.trim());
+  const intro=taskIntro(params.rawInput,prompts.join('\n'),params.nodes);
+  const simple=(selected.length<=3 || !params.rawInput && selected.length<=6) && !relationsText && selected.every(n=>n.prompt.trim() &&
+    !n.criteria?.length && !n.files?.length && !n.children.some(child=>child.checked && !child.pendingIdea && child.children.length));
+  // Short tasks should copy as usable requests, with no framework or boilerplate.
+  const body=simple ? prompts.join('\n\n') : serializeTreeToOutline(params.nodes,options);
+  const links=relationsText ? (en?'## Dependencies and interactions':'# 模块间关系与协作约束')+'\n'+relationsText : '';
+  return [intro,body,links,constraints.trim()].filter(Boolean).join('\n\n');
 }
 
 export function countCheckedNodes(nodes: FeatureNode[]): { checked: number; total: number } {
@@ -512,21 +693,23 @@ export function findNodePath(
   return null;
 }
 
-export function decisionConstraints(tree: FeatureNode[], relations: NodeRelation[]) {
+export function decisionConstraints(tree: FeatureNode[], relations: NodeRelation[], en=false) {
   const lines: string[] = [];
   for (const node of allNodes(tree)) {
-    if (node.checked && node.clarification?.status === 'answered' && node.clarification.answer) {
-      lines.push('- 已确认 ' + node.clarification.question + ' ' + node.clarification.answer);
+    if (node.pendingIdea) continue;
+    if (node.checked && node.clarification?.status === 'answered' && node.clarification.answer && !node.prompt.includes(node.clarification.answer)) {
+      lines.push((en?'- Confirmed ':'- 已确认 ') + node.clarification.question + ' ' + node.clarification.answer);
     }
-    if (node.decision === 'excluded') lines.push('- 明确排除，不得实现：' + node.label);
-    if (node.decision === 'undecided') lines.push('- 尚待用户确认，暂不执行：' + node.label);
-    if (node.decision === 'locked') lines.push('- 已锁定，严格保留：' + node.label + ' — ' + node.prompt);
+    if (node.decision === 'excluded') lines.push((en?'- Exclude ':'- 明确排除，不得实现：') + node.label);
+    if (node.decision === 'undecided') lines.push((en?'- Await confirmation before acting on ':'- 尚待用户确认，暂不执行：') + node.label);
+    if (node.checked && node.decision === 'locked') lines.push((en?'- Keep unchanged ':'- 已锁定，严格保留：') + node.label);
   }
-  const names = { depends: '缺少依赖', conflict: '互斥', cycle: '循环依赖' };
+  const names = en ? { depends:'missing dependency', conflict:'conflict', cycle:'cyclic dependency' } : { depends: '缺少依赖', conflict: '互斥', cycle: '循环依赖' };
   for (const issue of validateTree(tree, relations)) {
-    lines.push('- 请暂停相关模块并确认' + names[issue.type] + '：' + issue.from.label + ' → ' + issue.to.label);
+    if (issue.from.pendingIdea || issue.to.pendingIdea) continue;
+    lines.push((en?'- Pause and confirm the ':'- 请暂停相关模块并确认') + names[issue.type] + (en?' between ':'：') + issue.from.label + ' → ' + issue.to.label);
   }
-  return lines.length ? '\n\n# 用户决策与待解决问题（优先于原始目标）\n' + lines.join('\n') : '';
+  return lines.length ? (en?'\n\n## Decisions and unresolved questions\n':'\n\n# 用户决策与待解决问题（优先于原始目标）\n') + lines.join('\n') : '';
 }
 
 // A semantic split must not silently paraphrase or duplicate the original.
@@ -552,7 +735,7 @@ export function splitSections(raw: string): FeatureNode[] {
 export function previewPrompt(session: SessionRecord): string {
   const en = session.language === 'en';
   if (!session.tree.length) return session.rawInput.trim();
-  if (!allNodes(session.tree).some(n => n.checked)) return '';
+  if (!allNodes(session.tree).some(n => n.checked && !n.pendingIdea)) return '';
   if (session.scenario === 'rewrite' || session.scenario === 'project') {
     const parts: string[] = [];
     function visit(nodes: FeatureNode[]) {
@@ -566,10 +749,39 @@ export function previewPrompt(session: SessionRecord): string {
       }
     }
     visit(session.tree);
+    if (parts.length && parts.every(p=>splitBilingual(p))) {
+      const side=(lang:'zh'|'en')=>parts.map(p=>splitBilingual(p)![lang]).join('\n\n');
+      return session.outputLanguage && session.outputLanguage!=='both' ? side(session.outputLanguage) : bilingualPrompt(side('zh'),side('en'));
+    }
     return parts.join('\n\n');
   }
-  if (en) return ['# Goal',session.rawInput,'## Requirements',serializeTreeToOutline(session.tree,{onlyChecked:true}),serializeRelationsToText(session.relations,session.tree,{onlyChecked:true}),decisionConstraints(session.tree,session.relations)].filter(Boolean).join('\n\n');
-  return assemblePromptFromTree({rawInput:session.rawInput,nodes:session.tree,relations:session.relations});
+  const intent = isIntent(session.intent) ? session.intent : inferIntent(session.rawInput);
+  const target=outputLanguage(session.outputLanguage);
+  const active=allNodes(session.tree).filter(n=>n.checked && !n.pendingIdea && n.decision!=='excluded' && n.decision!=='undecided');
+  const unpaired=active.filter(n=>!splitBilingual(n.prompt));
+  const paired=active.length && !unpaired.length;
+  // With a pending edit, keep a single working draft in the edit's language.
+  // Repeating bilingual blocks here would also repeat uploaded text on the next polish.
+  const partial=unpaired.length>0 && unpaired.length<active.length;
+  // A map stays in the author's language. Assemble whole, independently usable
+  // versions rather than alternating languages or prepending the source request.
+  if (partial || paired || (target && target!=='both' && active.every(n=>matchesPromptLanguage(n.prompt,target)))) {
+    function render(language:'en'|'zh') {
+      let index=0;
+      function localize(nodes:FeatureNode[]):FeatureNode[] {
+        return nodes.map(n=>{
+          const prompt=splitBilingual(n.prompt)?.[language] ?? n.prompt;
+          const label=matchesPromptLanguage(n.label,language) || !n.checked ? n.label : (language==='en'?'Part ':'部分 ')+(++index);
+          const clarification=n.translatedAnswerPrompt===n.prompt ? undefined : n.clarification;
+          return {...n,label,prompt,clarification,children:localize(n.children)};
+        });
+      }
+      return assemblePromptFromTree({intent,language,rawInput:'',nodes:localize(session.tree),relations:session.relations});
+    }
+    if (partial) return render(matchesPromptLanguage(unpaired[0].prompt,'zh')?'zh':'en');
+    return target && target!=='both' ? render(target) : bilingualPrompt(render('zh'),render('en'));
+  }
+  return assemblePromptFromTree({intent,language:en?'en':'zh',rawInput:session.rawInput,nodes:session.tree,relations:session.relations});
 }
 
 export function effectivePrompt(session: SessionRecord): string {

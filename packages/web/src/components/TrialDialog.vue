@@ -2,8 +2,8 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { Check, Copy, Play, RotateCcw, Square, X } from 'lucide-vue-next';
 import {
-  applyPromptVariables, extractPromptVariables, inspectAnswer, rubric, suggestTrialRules,
-  trialTemplates, type SessionRecord,
+  applyPromptVariables, extractPromptVariables, inspectAnswer, rubricFor, suggestTrialRules,
+  trialTemplates, splitBilingual, type SessionRecord,
 } from '@promptree/core';
 import { useSettings } from '@/composables/useSettings';
 import type { Proposal } from '@/composables/useOptimizer';
@@ -15,7 +15,11 @@ const { settings, hasValidModelConfig } = useSettings();
 const en = computed(() => settings.locale === 'en');
 const dialog = ref<HTMLDialogElement>();
 const { before, after, id } = props.item;
-const pair = trialTemplates(props.session, before.text, after.text, id);
+const templates = trialTemplates(props.session, before.text, after.text, id);
+const bilingual=!!(splitBilingual(templates.a) || splitBilingual(templates.b));
+const trialLanguage=ref<'en'|'zh'>(en.value?'en':'zh');
+const single=(text:string)=>splitBilingual(text)?.[trialLanguage.value] ?? text;
+const pair=reactive({get a(){return single(templates.a)},get b(){return single(templates.b)},combined:templates.combined});
 const names = [...new Set([pair.a, pair.b].flatMap(extractPromptVariables))];
 const values = reactive<Record<string, string>>(Object.create(null));
 const sample = ref('');
@@ -66,10 +70,16 @@ async function run(indices: number[]) {
     result.state = 'pending';
     const start = performance.now();
     try {
+      let finish='';
       const text = await sharedLlmClient.stream(model, [{ role: 'user', content: prompts.value[i] }], {
-        signal, onChunk(delta) { result.text += delta; },
+        signal, onFinishReason(value) { finish=value; }, onChunk(delta) { result.text += delta; },
       });
       signal.throwIfAborted();
+      if (['length','max_tokens','content_filter','refusal'].includes(finish)) {
+        result.state='error';
+        result.error=en.value?'Incomplete answer. Retry before comparing.':'回答未完成，请重试后再比较。';
+        return;
+      }
       if (!text.trim()) throw Error(en.value ? 'Empty answer' : '没有返回回答');
       result.text = text;
       result.state = 'done';
@@ -106,6 +116,11 @@ async function copyAnswer(i: number) {
       </header>
       <main>
         <div class="inputs">
+          <label v-if="bilingual">{{ en?'Bilingual prompt version':'双语稿试跑版本' }}
+            <select data-testid="trial-language" v-model="trialLanguage" :disabled="running">
+              <option value="zh">中文</option><option value="en">English</option>
+            </select>
+          </label>
           <label v-for="name in names" :key="name">{{ name }}
             <textarea v-model="values[name]" data-testid="trial-value" rows="1" :disabled="running"
               :placeholder="en ? 'Required for both prompts' : '两版共用，必填'" />
@@ -138,7 +153,7 @@ async function copyAnswer(i: number) {
             <details>
               <summary>{{ en ? 'Five dimensions and feedback' : '五维评分与建议' }}</summary>
               <div class="row marks">
-                <span v-for="[key,zh,us] in rubric" :key="key">{{ en ? us : zh }} <strong>{{ side.marks[key] }}</strong></span>
+                <span v-for="[key,zh,us] in rubricFor(side.intent)" :key="key">{{ en ? us : zh }} <strong>{{ side.marks[key] }}</strong></span>
               </div>
               <p v-for="line in side.advice" :key="line" class="note">{{ line }}</p>
             </details>

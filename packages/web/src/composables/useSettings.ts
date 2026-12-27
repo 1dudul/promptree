@@ -1,6 +1,7 @@
 import { reactive, watch } from 'vue';
 import {
   createDefaultCheapModel,
+  compatibleModel,
   getProviderPreset,
   type DecomposeLimits,
   type ModelConfig,
@@ -59,6 +60,11 @@ function loadSettings(): AppSettings {
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     Reflect.deleteProperty(parsed,'projectAssistant');
     const mergedModel = { ...defaults.model, ...(parsed.model ?? {}) };
+    const current = compatibleModel(mergedModel);
+    if (current !== mergedModel.model) {
+      mergedModel.model = current;
+      parsed.modelRevision = 'migrated-' + current;
+    }
     if (!mergedModel.maxTokens || mergedModel.maxTokens <= 6144) {
       mergedModel.maxTokens = 16384;
     }

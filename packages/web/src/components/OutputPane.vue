@@ -16,10 +16,12 @@ import {
 } from 'lucide-vue-next';
 import {
   allNodes,
+  splitBilingual,
+  matchesPromptLanguage,
   computeLineDiff,
   nodePath,
   protectedPath,
-  rubric,
+  rubricFor,
   validateTree,
   type Strategy,
 } from '@promptree/core';
@@ -70,6 +72,15 @@ const {
   dismiss,
 } = useOptimizer(() => emit('need-api'));
 const node = computed(() => (props.preferredTab === 'node' ? info.value?.node : undefined));
+const ideaMode = computed(() => (s.value.scenario ?? 'idea') === 'idea');
+const advanced = ref(!ideaMode.value);
+const bilingual=computed(()=>splitBilingual(currentPrompt.value));
+const convertLabel=computed(()=>{
+  const lang=s.value.outputLanguage;
+  if (!lang || !currentPrompt.value || s.value.scenario==='project' || matchesPromptLanguage(currentPrompt.value,lang)) return '';
+  return en.value ? {zh:'Generate Chinese',en:'Generate English',both:'Generate both versions'}[lang]
+    : {zh:'生成中文版',en:'生成英文版',both:'生成中英双语版'}[lang];
+});
 const project = computed(() => s.value.scenario === 'project');
 const files = computed(() => [
   ...new Set(allNodes(node.value ? [node.value] : []).flatMap((n) => n.files ?? [])),
@@ -182,14 +193,15 @@ function choose(id: string) {
   selectNode(id);
   emit('tab', 'node');
 }
-defineExpose({ optimizeOriginal: () => run('optimize', [undefined]) });
+defineExpose({ close, optimizeOriginal: () => run('optimize', [undefined]) });
 function close() {
   if (
     (proposals.value.length || editing.value || progress.value) &&
     !confirm(en.value ? 'Discard pending edits and close?' : '放弃未采用的改动并关闭？')
   )
-    return;
+    return false;
   emit('close');
+  return true;
 }
 const siblings = computed(() => {
   if (!node.value) return [];
@@ -251,6 +263,21 @@ function revert() {
               en ? 'Excluded from preview' : '未勾选，成稿不包含此段'
             }}</span>
           </div>
+          <div v-if="ideaMode && node.idea" class="idea" data-testid="section-idea">
+            <strong>{{ en ? 'Current idea' : '当前想法' }}</strong>
+            <p>{{ node.idea }}</p>
+            <details v-if="(node.originalIdea && node.originalIdea !== node.idea) || (node.lastInstruction && node.lastInstruction !== node.idea)" :key="node.id">
+              <summary>{{ en ? 'Earlier wording' : '查看原始表达' }}</summary>
+              <template v-if="node.originalIdea && node.originalIdea !== node.idea">
+                <strong>{{ en ? 'Initial idea' : '最初的想法' }}</strong>
+                <p data-testid="original-idea">{{ node.originalIdea }}</p>
+              </template>
+              <template v-if="node.lastInstruction && node.lastInstruction !== node.idea">
+                <strong>{{ en ? 'Last instruction' : '上次修改要求' }}</strong>
+                <p data-testid="last-instruction">{{ node.lastInstruction }}</p>
+              </template>
+            </details>
+          </div>
           <template v-if="project && node.sourceDescription">
             <p v-if="node.prompt !== node.sourceDescription" class="muted">{{ node.sourceDescription }}</p>
             <p v-if="node.sourceState" class="text-amber-600">
@@ -286,8 +313,11 @@ function revert() {
           </template>
           <div class="bar">
             <strong>{{
-              sourceOnly ? (en ? 'Observed behavior' : '当前行为') : en ? 'Section text' : '本段内容'
+              sourceOnly ? (en ? 'Observed behavior' : '当前行为') : en ? 'Prompt text' : '提示词内容'
             }}</strong>
+            <button v-if="ideaMode && node.idea && node.idea !== node.prompt && !locked" class="ml-auto" data-testid="use-idea" @click="updateNodePrompt(node.id, node.idea)">
+              {{ en ? 'Use idea as written' : '用当前想法原文' }}
+            </button>
             <button
               v-if="node.originalPrompt && node.originalPrompt !== node.prompt"
               :disabled="locked"
@@ -298,7 +328,7 @@ function revert() {
             </button>
           </div>
           <textarea
-            data-testid="section-text" :key="node.id" @focus="startTyping" @change="finishTyping"
+            data-testid="section-text" :aria-label="en ? 'Prompt text' : '提示词内容'" :key="node.id" @focus="startTyping" @change="finishTyping"
             :value="node.prompt"
             :disabled="locked"
             rows="5"
@@ -322,6 +352,16 @@ function revert() {
             >
               {{ en ? 'Edit' : '编辑成稿' }}
             </button>
+          </div>
+          <div v-if="!editing && convertLabel" class="bar py-2">
+            <button data-testid="generate-language" class="primary" :disabled="disabled" @click="run('optimize', [undefined])">
+              <Sparkles />{{ convertLabel }}
+            </button>
+            <span class="muted">{{ en ? 'Preview before applying' : '确认采用后更新成稿' }}</span>
+          </div>
+          <div v-if="!editing && bilingual" class="bar py-2">
+            <button data-testid="copy-zh" @click="copyFinalPrompt('zh')"><Copy/>{{en?'Copy Chinese':'复制中文'}}</button>
+            <button data-testid="copy-en" @click="copyFinalPrompt('en')"><Copy/>{{en?'Copy English':'复制英文'}}</button>
           </div>
           <details v-if="s.scenario === 'rewrite'">
             <summary>{{ en ? 'Compare with original' : '对照原始提示词' }}</summary>
@@ -347,7 +387,7 @@ function revert() {
               ><button @click="editing = false">{{ en ? 'Cancel' : '取消' }}</button>
             </div>
           </template>
-          <pre v-else-if="currentPrompt" data-testid="final" class="max-h-[32vh] overflow-auto">{{
+          <pre v-else-if="currentPrompt" data-testid="final" class="max-h-[50vh] overflow-auto">{{
             resolvedFinalPrompt
           }}</pre>
           <p v-else class="muted">
@@ -393,111 +433,115 @@ function revert() {
           </div>
         </template>
       </section>
-      <section v-if="!editing" class="part">
-        <div class="bar">
-          <h2>{{ en ? 'Optimize & evaluate' : '优化与评分' }}</h2>
-          <select
-            class="ml-auto"
-            v-model="strategy"
-            data-testid="strategy"
-            :aria-label="en ? 'Optimization template' : '优化模板'"
-          >
-            <option v-for="[key, cn, us] in policies" :key="key" :value="key">{{ en ? us : cn }}</option>
-          </select>
-        </div>
-        <p v-if="strategy === 'polish'" class="muted">
-          {{ en ? 'Clarify the task and how to check the result. Keep the original voice and constraints.' : '保留原有语气与限制，补清任务目标和判断结果好坏的标准。' }}
-        </p>
-        <p v-if="s.scenario === 'rewrite' && eligible.length > 1" class="muted">
-          {{ en ? 'Section requests include context from other selected, editable sections.' : '逐段处理和单段请求会附带其他已选、可编辑段落的上下文。' }}
-        </p>
-        <input
-          v-model="instruction"
-          data-testid="hint"
-          class="w-full"
-          :placeholder="
-            en
-              ? 'Optional revision, e.g. keep it under 200 words'
-              : '补充优化要求，如保留术语、控制在 200 字以内'
-          "
-        />
-        <div class="bar">
-          <button
-            class="primary"
-            data-testid="optimize"
-            :disabled="locked || disabled || !text.trim()"
-            @click="run('optimize', [node])"
-          >
-            <Sparkles />{{
-              node ? (en ? 'Optimize section' : '优化本段') : en ? 'Optimize prompt' : '优化全文'
-            }}
-          </button>
-          <button data-testid="score" :disabled="disabled || !text.trim()" @click="run('score', [node])">
-            <Gauge />{{ en ? 'Score' : '评分' }}
-          </button>
-        </div>
-        <div class="bar">
-          <button data-testid="batch" :disabled="disabled || !eligible.length" @click="batch()">
-            <Layers />{{ en ? 'Optimize selected' : '逐段优化' }} · {{ eligible.length }}
-          </button>
-          <button data-testid="score-all" :disabled="disabled || !eligible.length" @click="batch(true)">
-            {{ en ? 'Score selected' : '逐段评分' }}
-          </button>
-        </div>
-        <details v-if="summary.length && !node" data-testid="scores" open>
-          <summary>
-            {{ en ? 'Section scores · lowest first' : '分段得分 · 低分优先' }} {{ summary.length }} /
-            {{ eligible.length }}
-          </summary>
-          <div class="mt-2 grid gap-1 max-h-36 overflow-auto">
-            <button v-for="item in summary" :key="item.id" @click="choose(item.id)">
-              <span class="mr-auto truncate">{{ item.label }}</span
-              ><b class="tabular-nums">{{ item.total }} / 100</b>
+      <details v-if="!editing" class="advanced" :open="advanced" @toggle="advanced = ($event.target as HTMLDetailsElement).open">
+        <summary data-testid="advanced-prompt">{{ en ? 'Polish & score' : '进一步润色与评分' }}</summary>
+        <div class="part">
+          <div class="bar">
+            <label for="prompt-strategy">{{ en ? 'Style' : '优化方式' }}</label>
+            <select
+              class="ml-auto"
+              v-model="strategy"
+              data-testid="strategy"
+              id="prompt-strategy"
+              :aria-label="en ? 'Optimization template' : '优化模板'"
+            >
+              <option v-for="[key, cn, us] in policies" :key="key" :value="key">{{ en ? us : cn }}</option>
+            </select>
+          </div>
+          <p v-if="strategy === 'polish'" class="muted">
+            {{ en ? 'Keep your voice and limits. Change only what could improve the reply.' : '保留你的语气和限制，只改可能影响回答的地方。' }}
+          </p>
+          <p v-if="s.scenario === 'rewrite' && eligible.length > 1" class="muted">
+            {{ en ? 'Section requests include context from other selected, editable sections.' : '逐段处理和单段请求会附带其他已选、可编辑段落的上下文。' }}
+          </p>
+          <input
+            v-model="instruction"
+            data-testid="hint"
+            class="w-full"
+            :placeholder="
+              en
+                ? 'Optional revision, e.g. keep it under 200 words'
+                : '补充优化要求，如保留术语、控制在 200 字以内'
+            "
+          />
+          <div class="bar">
+            <button
+              class="primary"
+              data-testid="optimize"
+              :disabled="locked || disabled || !text.trim()"
+              @click="run('optimize', [node])"
+            >
+              <Sparkles />{{
+                node ? (en ? 'Optimize section' : '优化本段') : en ? 'Optimize prompt' : '优化全文'
+              }}
+            </button>
+            <button data-testid="score" :disabled="disabled || !text.trim()" @click="run('score', [node])">
+              <Gauge />{{ en ? 'Score' : '评分' }}
             </button>
           </div>
-        </details>
-        <p v-if="project" class="muted">
-          {{ en ? 'Batch actions include edited prompts only.' : '批量处理仅包含已撰写并勾选的修改提示词。' }}
-        </p>
-        <div v-if="progress" role="status" class="bar">
-          <Loader2 class="animate-spin" />{{ progress }}
-          <button class="ml-auto" @click="cancel">{{ en ? 'Stop' : '停止' }}</button>
-        </div>
-        <p v-if="failure" role="alert" class="text-rose-600">{{ failure }}</p>
-        <template v-if="review">
           <div class="bar">
-            <strong data-testid="rating" class="text-base tabular-nums">{{ review.total }} / 100</strong
-            ><span class="muted">{{ review.model }} · {{ review.source === 'score' ? (en ? 'Separate score' : '单独评分') : (en ? 'Model estimate' : '模型估分') }}</span>
+            <button data-testid="batch" :disabled="disabled || !eligible.length" @click="batch()">
+              <Layers />{{ en ? 'Optimize selected' : '逐段优化' }} · {{ eligible.length }}
+            </button>
+            <button data-testid="score-all" :disabled="disabled || !eligible.length" @click="batch(true)">
+              {{ en ? 'Score selected' : '逐段评分' }}
+            </button>
           </div>
-          <div
-            v-for="[id, cn, us] in rubric"
-            :key="id"
-            class="grid grid-cols-[92px_1fr_44px] items-center gap-2"
-          >
-            <span>{{ en ? us : cn }}</span>
-            <div class="rounded bg-[var(--bg-subtle)] overflow-hidden">
-              <div class="h-1.5 bg-emerald-600" :style="{ width: review.marks[id] * 5 + '%' }" />
+          <details v-if="summary.length && !node" data-testid="scores" open>
+            <summary>
+              {{ en ? 'Section scores · lowest first' : '分段得分 · 低分优先' }} {{ summary.length }} /
+              {{ eligible.length }}
+            </summary>
+            <div class="mt-2 grid gap-1 max-h-36 overflow-auto">
+              <button v-for="item in summary" :key="item.id" @click="choose(item.id)">
+                <span class="mr-auto truncate">{{ item.label }}</span
+                ><b class="tabular-nums">{{ item.total }} / 100</b>
+              </button>
             </div>
-            <span class="tabular-nums text-right">{{ review.marks[id] }}/20</span>
-          </div>
-          <p v-for="line in review.advice" :key="line" class="muted">{{ line }}</p>
-          <button
-            :disabled="disabled || locked"
-            @click="
-              instruction = review.advice.join(' ');
-              run('optimize', [node]);
-            "
-          >
-            {{ en ? 'Use feedback for next pass' : '按建议继续优化' }}
-          </button>
-        </template>
-      </section>
+          </details>
+          <p v-if="project" class="muted">
+            {{ en ? 'Batch actions include edited prompts only.' : '批量处理仅包含已撰写并勾选的修改提示词。' }}
+          </p>
+          <template v-if="review">
+            <div class="bar">
+              <strong data-testid="rating" class="text-base tabular-nums">{{ review.total }} / 100</strong
+              ><span class="muted">{{ review.model }} · {{ review.source === 'score' ? (en ? 'Separate score' : '单独评分') : (en ? 'Model estimate' : '模型估分') }}</span>
+            </div>
+            <div
+              v-for="[id, cn, us] in rubricFor(review.intent)"
+              :key="id"
+              class="grid grid-cols-[92px_1fr_44px] items-center gap-2"
+            >
+              <span>{{ en ? us : cn }}</span>
+              <div class="rounded bg-[var(--bg-subtle)] overflow-hidden">
+                <div class="h-1.5 bg-emerald-600" :style="{ width: review.marks[id] * 5 + '%' }" />
+              </div>
+              <span class="tabular-nums text-right">{{ review.marks[id] }}/20</span>
+            </div>
+            <p v-for="line in review.advice" :key="line" class="muted">{{ line }}</p>
+            <button
+              :disabled="disabled || locked"
+              @click="
+                instruction = review.advice.join(' ');
+                run('optimize', [node]);
+              "
+            >
+              {{ en ? 'Use feedback for next pass' : '按建议继续优化' }}
+            </button>
+          </template>
+        </div>
+      </details>
+      <div v-if="progress" role="status" class="bar p-3">
+        <Loader2 class="animate-spin" />{{ progress }}
+        <button class="ml-auto" @click="cancel">{{ en ? 'Stop' : '停止' }}</button>
+      </div>
+      <p v-if="failure" role="alert" class="p-3 text-rose-600">{{ failure }}</p>
       <section ref="suggestions" v-if="proposals.length" class="part" data-testid="suggestions">
         <div class="bar">
           <h2>{{ en ? 'Proposed revisions' : '待采用建议' }} · {{ proposals.length }}</h2>
           <button
             class="ml-auto"
-            v-if="proposals.length > 1 && !proposals.some(p => p.warnings.length)"
+            v-if="proposals.length > 1 && !proposals.some(p => p.warnings.length || p.after.total < p.before.total)"
             :disabled="disabled"
             data-testid="accept-all"
             @click="accept(proposals)"
@@ -509,11 +553,11 @@ function revert() {
           <div class="bar">
             <strong>{{ p.label }}</strong>
             <span class="muted" data-testid="score-source">{{ p.verified ? (en ? 'Separate scores' : '单独复评') : (en ? 'Self-rated' : '生成时自评') }}</span>
-            <span class="ml-auto tabular-nums">{{ p.before.total }} → {{ p.after.total }} / 100</span>
+            <span class="ml-auto tabular-nums muted">{{ p.before.total }} → {{ p.after.total }}</span>
           </div>
-          <p v-if="p.reason" class="muted" data-testid="reason">{{ p.reason }}</p>
+          <p v-if="p.reason" class="leading-relaxed" data-testid="reason">{{ p.reason }}</p>
           <p v-if="p.warnings.length" data-testid="constraint-warning" class="rounded-md bg-amber-50 px-3 py-2 text-amber-900">
-            {{ en ? 'Check changed or missing wording before accepting individually' : '下列原文表述可能已改变或遗漏，请逐条核对后采用' }} · {{ p.warnings.join(' / ') }}
+            {{ en ? 'Check these changes before accepting' : '请核对以下改动，再决定是否采用' }} · {{ p.warnings.join(' / ') }}
           </p>
           <p v-if="p.after.total < p.before.total" class="muted">
             {{ en ? 'The revision scored lower. Check the differences before accepting.' : '新稿分数下降，请查看分项和差异后再决定是否采用。' }}
@@ -530,7 +574,7 @@ function revert() {
           <p v-if="p.verified" class="muted">{{ en ? 'Same model, separate calls. Only the two texts were scored, without section context.' : '同一模型分别评分，未附带其他段落、历史建议或对方版本。' }}</p>
           <details>
             <summary>{{ en ? 'Scores & feedback' : '查看分项与建议' }}</summary>
-            <p v-for="[id, cn, us] in rubric" :key="id">
+            <p v-for="[id, cn, us] in rubricFor(p.before.intent)" :key="id">
               {{ en ? us : cn }} · {{ p.before.marks[id] }} → {{ p.after.marks[id] }}
             </p>
             <p>{{ p.before.advice.join(' ') }}</p>
@@ -585,6 +629,35 @@ function revert() {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+}
+.idea {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.idea p {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  font-size: 13px;
+}
+.idea details {
+  margin-top: 6px;
+}
+.idea details strong {
+  display: block;
+  margin-top: 8px;
+}
+.advanced > summary {
+  padding: 14px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.advanced > summary:hover {
+  background: var(--bg-subtle);
+}
+.advanced .part {
+  padding-top: 4px;
 }
 .muted {
   color: var(--text-secondary);

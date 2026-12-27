@@ -1,3 +1,5 @@
+import { compatibleModel, officialDeepSeek } from './providers.js';
+import type { MapSource } from './types.js';
 import type {
   ChatMessage,
   HttpProxyRequest,
@@ -121,13 +123,11 @@ function buildProviderRequest(
     method: 'POST',
     headers,
     body: JSON.stringify({
-      model: config.model.trim(),
+      model: compatibleModel(config),
       messages,
-      // Tree streams start with a delimiter. Only JSON-only calls opt in.
-      response_format:
-        jsonObject && /^https:\/\/api\.deepseek\.com(\/v1)?$/i.test(baseUrl)
-          ? { type: 'json_object' }
-          : undefined,
+      response_format: jsonObject && officialDeepSeek(config) ? { type: 'json_object' } : undefined,
+      thinking: officialDeepSeek(config) && compatibleModel(config) === 'deepseek-flash'
+        ? {type:'disabled'} : undefined,
       temperature: config.temperature,
       max_tokens: config.maxTokens || 16384,
       stream,
@@ -157,16 +157,22 @@ function extractTextFromJsonResponse(
 
 function extractDeltaFromSseLine(
   protocol: ModelConfig['protocol'],
-  line: string
+  line: string,
+  finish?: (reason:string) => void
 ): string | null {
   const trimmed = line.trim();
-  if (!trimmed.startsWith('data:')) return null;
-  const payload = trimmed.slice(5).trim();
+  if (!trimmed.startsWith('data:') && !trimmed.startsWith('{')) return null;
+  const payload = trimmed.startsWith('{') ? trimmed : trimmed.slice(5).trim();
   if (!payload || payload === '[DONE]') return null;
 
   try {
     const data = JSON.parse(payload) as Record<string, unknown>;
+    if (data.error || data.type === 'error') throw Error('Stream error · 上游接口返回错误，请检查模型服务');
     if (protocol === 'anthropic') {
+      if (data.type === 'message_delta') {
+        const reason = (data.delta as {stop_reason?:string})?.stop_reason;
+        if (reason) finish?.(reason);
+      }
       if (data.type === 'content_block_delta') {
         const delta = data.delta as Record<string, unknown> | undefined;
         if (delta?.type === 'text_delta' && typeof delta.text === 'string') {
@@ -178,12 +184,14 @@ function extractDeltaFromSseLine(
 
     const choices = Array.isArray(data.choices) ? data.choices : [];
     const first = choices[0] as Record<string, unknown> | undefined;
-    const delta = first?.delta as Record<string, unknown> | undefined;
+    if (typeof first?.finish_reason === 'string') finish?.(first.finish_reason);
+    const delta = (first?.delta ?? first?.message) as Record<string, unknown> | undefined;
     if (typeof delta?.content === 'string') {
       return delta.content;
     }
     return null;
-  } catch {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     return null;
   }
 }
@@ -193,6 +201,32 @@ export class LlmClient {
 
   setTransport(transport: LlmTransport) {
     this.transport = transport;
+  }
+
+  async search(config: ModelConfig, query: string, signal?: AbortSignal): Promise<MapSource[]> {
+    if (!officialDeepSeek(config) || !config.apiKey.trim()) throw Error('DeepSeek API required · 需要 DeepSeek 官方接口');
+    if (!query.trim() || query.length > 300) throw Error('Search query must be 1–300 characters · 检索词需为 1 至 300 字符');
+    signal?.throwIfAborted();
+    const {status,text} = await this.transport.requestJson({
+      url:'https://api.deepseek.com/tools/search',method:'POST',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+config.apiKey.trim()},
+      body:JSON.stringify({query:query.trim(),count:6}),
+    },signal);
+    signal?.throwIfAborted();
+    if (status !== 200) throw Error('Search HTTP ' + status);
+    const results: unknown = JSON.parse(text)?.results;
+    if (!Array.isArray(results)) throw Error('Invalid search response');
+    const sources: MapSource[] = [];
+    for (const r of results) {
+      if (typeof r?.url !== 'string' || typeof r.summary !== 'string' || !r.summary.trim()) continue;
+      try {
+        const url = new URL(r.url);
+        if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) continue;
+        sources.push({title:String(r.title || url.hostname).slice(0,130),url:url.href,text:r.summary.trim().slice(0,1600)});
+      } catch { continue; }
+      if (sources.length >= 6) break;
+    }
+    return sources;
   }
 
   async complete(
@@ -215,19 +249,29 @@ export class LlmClient {
   ): Promise<string> {
     const req = buildProviderRequest(config, messages, true, handlers.jsonObject);
     let fullText = '';
+    let streamError: Error | undefined;
 
     try {
+      handlers.signal?.throwIfAborted();
       await this.transport.requestStream(
         req,
         (line) => {
-          const delta = extractDeltaFromSseLine(config.protocol, line);
-          if (delta) {
-            fullText += delta;
-            handlers.onChunk(delta);
+          // Desktop IPC callbacks run outside the request promise.
+          if (streamError || handlers.signal?.aborted) return;
+          try {
+            const delta = extractDeltaFromSseLine(config.protocol, line, handlers.onFinishReason);
+            if (delta) {
+              fullText += delta;
+              handlers.onChunk(delta);
+            }
+          } catch (error) {
+            streamError = error instanceof Error ? error : new Error(String(error));
           }
         },
         handlers.signal
       );
+      handlers.signal?.throwIfAborted();
+      if (streamError) throw streamError;
       handlers.onDone?.(fullText);
       return fullText;
     } catch (err) {

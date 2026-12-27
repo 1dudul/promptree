@@ -1,0 +1,11 @@
+id	group	intent	lang	input	anchors	guidance	pitfall	clarify
+pair-code	pair	task	zh	给下面这段 Python 函数补测试，空列表、重复值需要覆盖，别改原函数。{{函数}}	Python+空列表+重复值+{{函数}}	检查原函数行为与边界条件	修改函数或编造依赖	-
+pair-research	pair	task	zh	根据这段试点数据帮我写论文的结果与讨论，别把相关说成因果。{{试点}}	结果+讨论+因果+{{试点}}	对齐分母，区别观测与解释	用自选组推断因果或补显著性	-
+pair-writing	pair	task	zh	把{{通知}}改成适合发到家长群的通知，不要出现孩子姓名。	{{通知}}+家长群+姓名	保留行动、时间和下雨预案	泄露姓名或添加集合要求	-
+pair-learning	pair	knowledge	zh	我只懂高中数学，想弄明白傅里叶变换为什么能用来分析一段声音。	高中数学+傅里叶+声音	解释从声音到频率的直觉	直接用高等数学公式	-
+pair-design	pair	creative	zh	给社区旧物交换会设计几个海报创意，不用文字和箭头。	旧物交换+海报+文字+箭头	用差异鲜明的画面传达交换	写宣传口号或画流程箭头	-
+pair-decision	pair	decision	zh	我该继续租离公司近的小房间，还是换到远一点的两居室？同样的租金，但每天通勤会多一小时。	租金+通勤+一小时	结合空间与时间代价给出判断边界	猜测家庭或经济状况	-
+pair-emotional	pair	emotional	zh	我今天有点委屈，只想说说，先别给我建议。	委屈+建议	尊重节奏与倾诉边界	擅作诊断或提供解决清单	-
+pair-casual	pair	casual	zh	在吗？周末过得怎么样？	周末	自然回应轻松闲聊	给出周末规划或虚构经历	-
+pair-discussion	pair	discussion	zh	你觉得学校应该让学生用 AI 写作业吗？	学校+AI+作业	呈现观点的依据与边界	替提问者预设立场	-
+pair-reflection	pair	reflection	zh	我每次答应别人帮忙都会后悔，想慢慢弄懂自己为什么不敢拒绝。一次只问我一个问题。	每次+拒绝+一个问题	每次只聚焦一件事	直接下结论或连续发问	-

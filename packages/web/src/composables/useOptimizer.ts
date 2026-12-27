@@ -1,9 +1,12 @@
+import {requestContext} from './useMemory';
+import { skillMessages, skillRevision } from './useSkills';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import {
   allNodes,
   editRequest,
   nodePath,
   optimizationMessages,
+  optimizationIntent,
   parseOptimization,
   protectedPath,
   revisionWarnings,
@@ -14,11 +17,23 @@ import {
   type OptimizationInput,
   type Review,
   type Strategy,
+  type NodeRelation,
 } from '@promptree/core';
 import { sharedLlmClient } from '@/utils/transport';
 import { useWorkspace } from './useWorkspace';
 import { useSession } from './useSession';
 import { useSettings } from './useSettings';
+
+// Give each fragment enough context to avoid repeating the parent or contradicting a linked decision.
+function ideaContext(tree: FeatureNode[], relations: NodeRelation[], node: FeatureNode) {
+  const path = nodePath(tree, node.id);
+  const linked = new Set(relations.flatMap(r => r.fromId === node.id ? [r.toId] : r.toId === node.id ? [r.fromId] : []));
+  const related = new Set([
+    ...allNodes(tree).filter(n => linked.has(n.id)), ...path, ...node.children, ...(path.at(-2)?.children ?? tree),
+  ]);
+  return sectionContext([...related].filter(n => n.id !== node.id && n.checked && !protectedPath(tree, n.id))
+    .map(n => n.label + ' — ' + n.prompt));
+}
 
 export interface Proposal {
   id?: string;
@@ -45,7 +60,7 @@ export function useOptimizer(needApi: () => void) {
   } = useSession();
   const { workspace, readSourceFiles } = useWorkspace();
   const en = computed(() => settings.locale === 'en');
-  const defaultStrategy = (): Strategy => session.value.scenario === 'rewrite' ? 'polish' : 'structured';
+  const defaultStrategy = (): Strategy => session.value.scenario === 'project' ? 'structured' : 'polish';
   const strategy = ref<Strategy>(defaultStrategy());
   const instruction = ref('');
   const proposals = ref<Proposal[]>([]);
@@ -79,8 +94,10 @@ export function useOptimizer(needApi: () => void) {
   // References and edits are scoped to the current draft. A rescan or a user edit invalidates pending changes.
   const revision = computed(() =>
     JSON.stringify([
+      skillRevision.value,
       session.value.id,
       session.value.rawInput,
+      session.value.outputLanguage,
       session.value.project?.syncedAt,
       nodes.value.map((n) => [n.id, n.label, n.checked, n.prompt, n.changeRequest, n.decision]),
       currentPrompt.value,
@@ -90,7 +107,10 @@ export function useOptimizer(needApi: () => void) {
   const proposalDestination = ref('');
   const stale = computed(() => baseline.value !== revision.value || proposalDestination.value !== settings.modelRevision);
   async function evaluate(input: OptimizationInput, model: typeof settings.model, signal: AbortSignal) {
-    const raw = await sharedLlmClient.stream(model, optimizationMessages(input), {
+    const messages = optimizationMessages(input);
+    const stage = input.action === 'change' ? 'change'
+      : (input.context as {section?: string})?.section ? 'polish' : 'compose';
+    const raw = await sharedLlmClient.stream(model, input.action === 'score' ? messages : skillMessages(messages, stage, input.action === 'change' ? undefined : optimizationIntent(input)), {
       signal, jsonObject: true, onChunk: () => {},
     });
     signal.throwIfAborted();
@@ -115,7 +135,7 @@ export function useOptimizer(needApi: () => void) {
         check();
         progress.value = (en.value ? 'Separate review ' : '单独复评 ') + (results.length + 1) + ' / 2';
         // The two requests share only the rubric. Neither sees the other draft or its score.
-        const { before } = await evaluate({ action: 'score', text, language, strategy: 'structured' }, model, signal);
+        const { before } = await evaluate({ action: 'score', text, language, strategy: 'structured', intent: item.before.intent }, model, signal);
         check();
         results.push(before);
       }
@@ -141,6 +161,10 @@ export function useOptimizer(needApi: () => void) {
     const s = session.value;
     const model = { ...settings.model };
     const destination = settings.modelRevision;
+    const snapshot=revision.value;
+    const subject=targets.map(node=>action==='change'?node?.changeRequest:node?.prompt??currentPrompt.value).join('\n');
+    const notes=action==='score'?{}:await requestContext(s,action,destination,subject,targets.length);
+    if (!notes || snapshot!==revision.value || settings.modelRevision!==destination || disabled.value) return;
     proposalDestination.value = destination;
     const language = settings.locale;
     const style = strategy.value;
@@ -156,6 +180,7 @@ export function useOptimizer(needApi: () => void) {
         throw Error(en.value ? 'Draft or model changed. Try again.' : '内容或模型已变化，请重新生成。');
       }
     };
+    let unchangedReason='';
     try {
       for (const [i, node] of targets.entries()) {
         verify();
@@ -167,11 +192,16 @@ export function useOptimizer(needApi: () => void) {
         const context: Record<string, unknown> = {
           section: node?.label,
           path: node && nodePath(s.tree, node.id).map((n) => n.label),
-          goal: node && s.scenario === 'idea' ? s.rawInput : undefined,
+          // Raw input can include deleted requirements. Use only the selected
+          // scope when a map has been narrowed or revised.
+          goal: node && s.scenario === 'idea' && nodes.value.every(n=>n.checked && !n.pendingIdea &&
+            !n.originalPrompt && !n.confirmedIdea && (!n.decision || n.decision==='auto')) ? s.rawInput : undefined,
           adjacent: node ? node.children.filter((c) => c.checked).map((c) => c.label) : undefined,
           checks: node?.criteria,
           files: node?.files,
-          otherSections: node && s.scenario === 'rewrite' && eligible.value.length > 1
+          otherSections: node && s.scenario === 'idea' && action === 'optimize'
+            ? ideaContext(s.tree, s.relations, node)
+            : node && s.scenario === 'rewrite' && eligible.value.length > 1
             ? sectionContext(eligible.value.filter(n => n.id !== node.id).map(n => n.prompt))
             : undefined,
         };
@@ -194,19 +224,23 @@ export function useOptimizer(needApi: () => void) {
           text,
           language,
           strategy: style,
+          outputLanguage: action==='optimize' && s.scenario!=='project' ? s.outputLanguage : undefined,
+          personalContext:Object.keys(notes).length?notes:undefined,
+          intent: s.scenario === 'idea' ? s.intent : s.scenario === 'project' ? 'task' : undefined,
           instruction: action === 'score' ? undefined : hint,
           context,
         };
-        const { before, after, reason } = await evaluate(input, model, signal);
+        const { before, after, reason, quality } = await evaluate(input, model, signal);
         verify();
         if (action !== 'change') (node ?? s).quality = before;
+        if (after && after.text===text.trim() && targets.length===1 && reason && reason.length<=92) unchangedReason=reason;
         if (after && after.text !== text.trim()) {
-          proposals.value.push({ id: node?.id, original, label, before, after, reason,
-            warnings: revisionWarnings(text, after.text) });
+          proposals.value.push({ id: node?.id, original, label, before, after, reason:quality?.benefit || reason,
+            warnings: quality?.warnings ?? revisionWarnings(text, after.text) });
         }
       }
       if (action === 'optimize' && !proposals.value.length)
-        notify(en.value ? 'No changes suggested' : '模型未建议修改，原文已保留');
+        notify(unchangedReason || (en.value ? 'No changes suggested' : '模型未建议修改，原文已保留'));
       if (action === 'score') notify(en.value ? 'Evaluation complete' : '评分完成');
     } catch (err) {
       if (!signal.aborted) failure.value = (err as Error).message;
@@ -220,7 +254,7 @@ export function useOptimizer(needApi: () => void) {
   }
   function accept(items: Proposal[]) {
     if (disabled.value || !items.length) return;
-    if (items.length > 1 && items.some(p => p.warnings.length)) return;
+    if (items.length > 1 && items.some(p => p.warnings.length || p.after.total < p.before.total)) return;
     if (baseline.value !== revision.value) {
       failure.value = en.value ? 'Draft changed. Request fresh suggestions.' : '原稿已变化，请重新优化。';
       return;
@@ -231,6 +265,7 @@ export function useOptimizer(needApi: () => void) {
       if (p.id) {
         const node = nodes.value.find((n) => n.id === p.id);
         if (!node || protectedPath(s.tree, node.id) || node.prompt !== p.original) continue;
+        if (s.scenario === 'idea') node.idea ??= node.prompt;
         node.originalPrompt ??= node.prompt;
         node.prompt = p.after.text;
         node.quality = p.after;
@@ -239,14 +274,16 @@ export function useOptimizer(needApi: () => void) {
       } else {
         if (s.versions.at(-1)?.content !== p.original) saveVersion(p.original);
         if (
-          s.scenario === 'rewrite' &&
+          (s.scenario === 'rewrite' || s.scenario === 'idea') &&
           s.tree.length === 1 &&
+          s.tree[0].checked && !s.tree[0].pendingIdea && !s.tree[0].clarification &&
           !s.tree[0].children.length &&
           s.tree[0].prompt === p.original &&
           !protectedPath(s.tree, s.tree[0].id)
         ) {
           pushUndoSnapshot();
           const only = s.tree[0];
+          if (s.scenario === 'idea') only.idea ??= only.prompt;
           only.originalPrompt ??= only.prompt;
           only.prompt = p.after.text;
           only.quality = p.after;
@@ -259,7 +296,11 @@ export function useOptimizer(needApi: () => void) {
     if(items.some(p=>p.id)) committedNodes();
     baseline.value = revision.value;
     failure.value = '';
-    notify(en.value ? 'Revision applied' : '已采用优化结果');
+    const separate = s.scenario === 'idea' && items.some(p=>!p.id) &&
+      (s.tree.length !== 1 || s.tree[0].prompt !== s.finalPrompt);
+    notify(separate
+      ? (en.value ? 'Saved as a separate version. Editing the map uses the node text.' : '已保存为独立版本。继续编辑导图会按节点重新生成。')
+      : (en.value ? 'Revision applied' : '已采用优化结果'));
   }
   return {
     strategy,

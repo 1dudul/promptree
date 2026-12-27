@@ -1,7 +1,14 @@
+import { requestContext, forgetDraft } from './useMemory';
+import { mapInputs } from './useReferences';
+import { skillMessages, skillRevision } from './useSkills';
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
   allNodes,
   effectivePrompt,
+  outputLanguage,
+  matchesPromptLanguage,
+  languageError,
+  splitBilingual,
   nodePath,
   protectedPath,
   reconcileTree,
@@ -22,9 +29,11 @@ import {
   formatExportPrompt,
   parseNodeExpandOutput,
   parsePartialTreeNodes,
-  parseTreeDecomposeOutput,
+  generateMap,
+  inferIntent,
+  officialDeepSeek,
   THINKING_DELIMITER,
-  TREE_JSON_DELIMITER,
+
   type ExportFormat,
   type FeatureNode,
   type ImpactSource,
@@ -74,8 +83,10 @@ function restoreSession(item: SessionRecord, imported = false): SessionRecord {
   for (const key of ['executionRuns', 'compareRuns', 'includeWorkspaceContext'])
     Reflect.deleteProperty(draft, key);
   for (const n of allNodes(draft.tree)) {
+    if (n.pendingIdea) n.checked=false;
     for (const key of ['history', 'assignee', 'status']) Reflect.deleteProperty(n, key);
   }
+  draft.outputLanguage=outputLanguage(draft.outputLanguage);
   if (imported) delete draft.impactModelRevision;
   if (draft.project) {
     draft.scenario = 'project';
@@ -135,6 +146,11 @@ const impactEvent = shallowRef<{sessionId:string; changes:ImpactSource[]}>();
 interface GraphSnapshot {
   tree: FeatureNode[];
   relations: NodeRelation[];
+  mapSources?: SessionRecord['mapSources'];
+  mapNotice?: string;
+  intent?: SessionRecord['intent'];
+  directions?:SessionRecord['directions'];
+  dismissedIdeas?: string[];
 }
 
 const undoMap = ref<Record<string, GraphSnapshot[]>>({});
@@ -145,6 +161,11 @@ function cloneGraphSnapshot(session: SessionRecord): GraphSnapshot {
   return {
     tree: JSON.parse(JSON.stringify(session.tree)) as FeatureNode[],
     relations: JSON.parse(JSON.stringify(session.relations ?? [])) as NodeRelation[],
+    mapSources: session.mapSources?.map(source=>({...source})),
+    mapNotice: session.mapNotice,
+    intent: session.intent,
+    directions: session.directions?.map(d=>({...d})),
+    dismissedIdeas: session.dismissedIdeas?.slice(),
   };
 }
 
@@ -176,7 +197,7 @@ watch(
     return [s, s?.rawInput] as const;
   },
   ([session, raw], [previous, old]) => {
-    if (session && previous === session && raw !== old && session.tree.length) session.treeDirty = true;
+    if (session && previous === session && raw !== old && session.tree.length) { session.treeDirty = true; delete session.intent; delete session.directions; }
   },
   { flush: 'sync' }
 );
@@ -270,7 +291,7 @@ export function useSession() {
   }
 
   // Only call on an explicit edit. Restoring history, model sync and importing must stay silent.
-  function committedNodes(previous?: Pick<FeatureNode,'id'|'prompt'|'label'>) {
+  function committedNodes(previous?: Pick<FeatureNode,'id'|'prompt'|'label'>, polishId?: string) {
     const s = activeSession.value;
     if (!s.impactModelRevision || s.impactModelRevision !== settings.modelRevision) return;
     const snapshot = undoMap.value[s.id]?.at(-1);
@@ -282,6 +303,10 @@ export function useSession() {
       const was=old.get(n.id);
       if (!was) changes.push({id:n.id});
       else if(was.prompt!==n.prompt || was.label!==n.label) changes.push({id:n.id,before:{label:was.label,prompt:was.prompt}});
+    }
+    if (polishId && s.scenario === 'idea') {
+      const changed = changes.find(n => n.id === polishId);
+      if (changed) changed.polish = true;
     }
     if(changes.length) impactEvent.value={sessionId:s.id,changes};
   }
@@ -297,6 +322,11 @@ export function useSession() {
     redoMap.value[s.id] = rStack;
     s.tree = prev.tree;
     s.relations = prev.relations;
+    s.mapSources = prev.mapSources;
+    s.intent = prev.intent;
+    s.directions=prev.directions;
+    s.mapNotice = prev.mapNotice;
+    s.dismissedIdeas = prev.dismissedIdeas;
     s.treeDirty = true;
     s.updatedAt = Date.now();
     notify(settings.locale === 'en' ? 'Undone' : '已撤销');
@@ -312,6 +342,11 @@ export function useSession() {
     undoMap.value[s.id] = uStack;
     s.tree = next.tree;
     s.relations = next.relations;
+    s.mapSources = next.mapSources;
+    s.intent = next.intent;
+    s.directions=next.directions;
+    s.mapNotice = next.mapNotice;
+    s.dismissedIdeas = next.dismissedIdeas;
     s.treeDirty = true;
     s.updatedAt = Date.now();
     notify(settings.locale === 'en' ? 'Redone' : '已重做');
@@ -358,6 +393,9 @@ export function useSession() {
   }
 
   function deleteSession(id: string) {
+    const draft=sessions.value.find(x=>x.id===id);
+    if (!draft) return;
+    forgetDraft(draft);
     if (sessions.value.length <= 1) {
       sessions.value = [createBlankSession()];
       activeSessionId.value = sessions.value[0].id;
@@ -373,6 +411,7 @@ export function useSession() {
   }
 
   function clearAllSessions() {
+    sessions.value.forEach(forgetDraft);
     const blank = createBlankSession();
     blank.title = settings.locale === 'en' ? 'New prompt' : '新需求';
     sessions.value = [blank];
@@ -394,6 +433,8 @@ export function useSession() {
       id: createId('tpl'),
       name,
       scenario: s.scenario,
+      outputLanguage: s.outputLanguage,
+      intent: s.intent,
       layout: s.layout,
       createdAt: Date.now(),
       rawInput: s.rawInput,
@@ -413,6 +454,8 @@ export function useSession() {
     s.rawInput = tpl.rawInput;
     s.tree = JSON.parse(JSON.stringify(tpl.tree)) as FeatureNode[];
     s.scenario = tpl.scenario ?? 'idea';
+    s.intent = tpl.intent;
+    s.outputLanguage = outputLanguage(tpl.outputLanguage);
     s.layout = tpl.layout;
     s.language = settings.locale;
     s.relations = JSON.parse(JSON.stringify(tpl.relations)) as NodeRelation[];
@@ -540,6 +583,10 @@ export function useSession() {
   function isProtected(id: string, includeChildren = false) {
     const tree = activeSession.value.tree;
     const node = findNodePath(tree, id)?.node;
+    if (node?.pendingIdea) {
+      notify(settings.locale === 'en' ? 'Review this idea first' : '请先处理这条建议或问题');
+      return true;
+    }
     if (
       protectedPath(tree, id) ||
       (includeChildren && node && allNodes(node.children).some((n) => n.decision && n.decision !== 'auto'))
@@ -555,6 +602,10 @@ export function useSession() {
     if (!found || found.node.prompt === prompt || isProtected(nodeId)) return;
     pushUndoSnapshot();
     const n = found.node;
+    if (activeSession.value.scenario === 'idea') {
+      n.idea ??= n.prompt;
+      n.confirmedIdea = true;
+    }
     n.originalPrompt ??= n.prompt;
     n.prompt = prompt;
     if (n.clarification?.answer && !prompt.includes(n.clarification.answer)) {
@@ -564,6 +615,29 @@ export function useSession() {
     activeSession.value.treeDirty = true;
     activeSession.value.updatedAt = Date.now();
     if(committed) committedNodes();
+  }
+
+  function updateIdea(nodeId: string, text: string) {
+    const s = activeSession.value;
+    const n = findNodePath(s.tree, nodeId)?.node;
+    const idea = text.trim();
+    if (!n || !idea || s.scenario !== 'idea' || isProtected(nodeId) || idea === (n.idea || n.prompt)) return;
+    pushUndoSnapshot();
+    n.originalIdea ??= n.idea || n.prompt;
+    n.originalPrompt ??= n.prompt;
+    n.idea = n.prompt = idea;
+    n.confirmedIdea=true;
+    delete n.criteria;
+    delete n.evidence;
+    delete n.lastInstruction;
+    delete n.quality;
+    if (n.clarification?.answer && !idea.includes(n.clarification.answer)) {
+      n.clarification.status = 'pending';
+      delete n.clarification.answer;
+    }
+    s.treeDirty = true;
+    s.updatedAt = Date.now();
+    committedNodes(undefined, n.id);
   }
 
   function missingApiMsg(): string {
@@ -627,6 +701,7 @@ export function useSession() {
     const newNode: FeatureNode = {
       id: createNodeId('u'),
       label: trimmed,
+      ...(s.scenario === 'idea' ? { idea: trimmed, originalIdea: trimmed, confirmedIdea:true } : {}),
       prompt: trimmed,
       checked: true,
       expanded: true,
@@ -645,7 +720,7 @@ export function useSession() {
     }
     s.treeDirty = true;
     s.updatedAt = Date.now();
-    committedNodes();
+    committedNodes(undefined, newNode.id);
   }
 
   function reparentNode(sourceId: string, targetParentId: string | null): boolean {
@@ -785,6 +860,16 @@ export function useSession() {
     const s = activeSession.value;
     const raw = s.rawInput.trim();
     const destination = settings.modelRevision;
+    const attachments = mapInputs(s);
+    const en = settings.locale === 'en';
+    if (attachments.busy) return;
+    if (s.scenario === 'idea' && (attachments.files.length || attachments.extra.trim()) && attachments.destination !== destination) {
+      let host = '';
+      try { host = new URL(settings.model.baseUrl).host; } catch { return; }
+      const target = settings.model.model + ' · ' + host;
+      if (!window.confirm((en ? 'Model changed. Send the attached text to ' : '模型已更改。是否将参考资料正文发给 ') + target + '?')) return;
+      attachments.destination = destination;
+    }
     if (!raw) {
       errorMessage.value = settings.locale === 'en' ? 'Enter a task or idea first' : '请先输入需求想法';
       return;
@@ -794,8 +879,9 @@ export function useSession() {
       return;
     }
 
+    const notes = s.scenario==='idea' ? await requestContext(s,'map',destination) : {};
+    if (!notes || activeSession.value!==s || destination!==settings.modelRevision || s.rawInput.trim()!==raw) return;
     stopActiveRequest();
-    if (s.tree.length > 0) pushUndoSnapshot();
     errorMessage.value = '';
     isDecomposing.value = true;
     liveThinking.value = '';
@@ -804,42 +890,67 @@ export function useSession() {
 
     const request = new AbortController();
     activeAbortController = request;
-    const before = JSON.stringify([s.rawInput, s.tree, s.relations]);
+    const model = {...settings.model};
+    const initial = !s.tree.length;
+    const rewrite = s.scenario === 'rewrite';
+    const idea = s.scenario === 'idea';
+    const fingerprint = () => JSON.stringify([s.rawInput,s.tree,s.relations,s.scenario,s.outputLanguage,settings.modelRevision,skillRevision.value,attachments]);
+    const before = fingerprint();
+    const check = () => {
+      request.signal.throwIfAborted();
+      if (activeSession.value !== s || before !== fingerprint()) throw Error(en ? 'Draft, references, skills or model changed. Retry.' : '草稿、资料、技能或模型已更改，请重试。');
+    };
     try {
+      const sources = idea ? attachments.files.flatMap(file=>file.pages) : [];
+      if (idea && attachments.extra.trim()) sources.push({title:en?'Additional context':'补充说明',text:attachments.extra.trim()});
+      let searchNotice='';
+      if (idea && attachments.online) {
+        if (!officialDeepSeek(model) || !attachments.query.trim()) throw Error(en?'Check search settings':'请确认联网检索词与 DeepSeek 官方接口');
+        liveThinking.value = en?'Searching the web…':'正在联网检索…';
+        try {
+          const web = await sharedLlmClient.search(model,attachments.query,request.signal);
+          if (!web.length) searchNotice = en?'No web matches':'未检索到网页';
+          sources.push(...web);
+        } catch (err) {
+          check();
+          const code = (err as Error).message.match(/HTTP [0-9]+/)?.[0] ?? '';
+          searchNotice = (en?'Search failed, continued without web sources ':'联网失败，已使用现有信息建图 ') + code;
+        }
+      }
+      check();
+      const answers = allNodes(s.tree).flatMap(n=>n.checked && n.clarification?.status==='answered' && n.clarification.answer ? [{question:n.clarification.question,answer:n.clarification.answer}] : []);
       const messages = buildDecomposeTreeMessages({
-        rawInput: raw,
-        templateId: s.templateId,
-        rewrite: s.scenario === 'rewrite',
-        language: settings.locale,
-        limits: settings.decomposeLimits,
+        rawInput:raw,templateId:s.templateId,rewrite,language:settings.locale,limits:settings.decomposeLimits,
+        outputLanguage:idea?s.outputLanguage:undefined,references:sources,answers,dismissed:s.dismissedIdeas,
+        personalContext:Object.keys(notes).length?notes:undefined,
+        decisions: idea ? allNodes(s.tree).filter(n=>n.confirmedIdea && n.checked && !n.pendingIdea).map(n=>({label:n.label,idea:n.idea || n.prompt})) : undefined,
       });
-
-      let buffer = '';
-      const initial = !s.tree.length;
-      let lastPartialAt = 0;
-      let lastNodeTotal = 0;
-      const fullText = await sharedLlmClient.stream(settings.model, messages, {
-        signal: request.signal,
-        onChunk: (delta) => {
-          buffer += delta;
-          liveThinking.value = extractLiveThinking(buffer, TREE_JSON_DELIMITER);
-          const now = Date.now();
-          if (initial && now - lastPartialAt >= 180 && buffer.includes(TREE_JSON_DELIMITER)) {
-            lastPartialAt = now;
-            const partialNodes = parsePartialTreeNodes(buffer);
-            const partialTotal = countCheckedNodes(partialNodes).total;
-            if (partialTotal > lastNodeTotal) {
-              lastNodeTotal = partialTotal;
-              previewTree.value = partialNodes;
-            }
-          }
+      const generated = await generateMap({
+        input:raw,en,rewrite,sources,outputLanguage:idea?s.outputLanguage:undefined,answers:answers.map(a=>a.answer),existing:!initial,messages:skillMessages(messages,rewrite?'split':'map',rewrite ? undefined : inferIntent(raw)),
+        request:async (payload,attempt)=>{
+          check();
+          previewTree.value=[];
+          liveThinking.value=attempt?(en?'Repairing the map…':'正在重试并修复导图…'):'';
+          let buffer='', lastPartialAt=0, lastNodeTotal=0, reason='';
+          const text = await sharedLlmClient.stream(model,payload,{
+            signal:request.signal,jsonObject:true,onFinishReason:r=>{reason=r;},
+            onChunk:delta=>{
+              buffer+=delta;
+              const now=Date.now();
+              if (initial && now-lastPartialAt>=220 && buffer.includes('"nodes"')) {
+                lastPartialAt=now;
+                const nodes=parsePartialTreeNodes(buffer);
+                const count=countCheckedNodes(nodes).total;
+                if(count>lastNodeTotal){lastNodeTotal=count;previewTree.value=nodes;}
+              }
+            },
+          });
+          check();
+          return {text,reason};
         },
       });
-
-      if (request.signal.aborted || activeSession.value !== s) return;
-      if (before !== JSON.stringify([s.rawInput, s.tree, s.relations]))
-        throw Error('Draft changed · 原稿已更改，请重试');
-      const incoming = parseTreeDecomposeOutput(fullText);
+      check();
+      const incoming=generated.result;
       // IDs such as n1 and n2 are local to a response, not persistent node identities.
       const ids = new Map<string,string>();
       for (const n of allNodes(incoming.nodes)) {
@@ -851,7 +962,7 @@ export function useSession() {
         r.fromId = ids.get(r.fromId)!;
         r.toId = ids.get(r.toId)!;
       }
-      const parsed = reconcileTree(initial ? [] : s.tree, s.relations, incoming);
+      const parsed = reconcileTree(initial ? [] : s.tree, s.relations, incoming, idea ? s.dismissedIdeas : undefined);
       if (s.scenario === 'rewrite') {
         if (initial && parsed.nodes.length && !preservesSections(raw, parsed.nodes)) {
           parsed.nodes = splitSections(raw);
@@ -867,6 +978,12 @@ export function useSession() {
       }
       s.thinkingLog = parsed.thinking;
       if (parsed.nodes.length > 0) {
+        if (!initial) pushUndoSnapshot();
+        s.intent = parsed.intent;
+        s.directions=parsed.directions;
+        s.mapSources = sources.map(({title,url})=>({title,url}));
+        s.mapNotice = [searchNotice,generated.notice].filter(Boolean).join(' · ') || undefined;
+        if (s.mapNotice) notify(s.mapNotice);
         if (initial && autoImpact && s.scenario === 'idea') s.impactModelRevision = destination;
         s.tree = parsed.nodes;
         s.relations = parsed.relations;
@@ -910,11 +1027,12 @@ export function useSession() {
 
     const request = new AbortController();
     activeAbortController = request;
-    const before = JSON.stringify([s.rawInput, s.tree, s.relations]);
+    const before = JSON.stringify([s.rawInput, s.tree, s.relations, s.outputLanguage, settings.modelRevision, skillRevision.value]);
     try {
       const messages = buildExpandNodeMessages({
         rawInput: s.rawInput,
         fullTree: s.tree,
+        outputLanguage: s.scenario==='idea' ? s.outputLanguage : undefined,
         targetPath: found.path,
         existingChildren: found.node.children,
         userHint,
@@ -924,7 +1042,7 @@ export function useSession() {
       });
 
       let buffer = '';
-      const fullText = await sharedLlmClient.stream(settings.model, messages, {
+      const fullText = await sharedLlmClient.stream(settings.model, skillMessages(messages, s.scenario === 'rewrite' ? 'split' : 'map', s.scenario === 'idea' ? s.intent ?? inferIntent(s.rawInput) : undefined), {
         signal: request.signal,
         onChunk: (delta) => {
           buffer += delta;
@@ -933,9 +1051,12 @@ export function useSession() {
       });
 
       if (request.signal.aborted || activeSession.value !== s) return;
-      if (before !== JSON.stringify([s.rawInput, s.tree, s.relations]))
-        throw Error('Draft changed · 原稿已更改，请重试');
-      const parsed = parseNodeExpandOutput(fullText);
+      if (before !== JSON.stringify([s.rawInput, s.tree, s.relations, s.outputLanguage, settings.modelRevision, skillRevision.value]))
+        throw Error('Draft, model or skills changed · 原稿、模型或技能已更改，请重试');
+      const target=s.scenario==='idea'?s.outputLanguage:undefined;
+      const parsed = parseNodeExpandOutput(fullText,!!target);
+      if (target && allNodes(parsed.children).some(n=>n.checked && !matchesPromptLanguage(n.prompt,target)))
+        throw languageError(settings.locale==='en');
       s.thinkingLog = parsed.thinking;
       if (parsed.children.length > 0) {
         if (s !== activeSession.value || isProtected(nodeId)) return;
@@ -976,8 +1097,9 @@ export function useSession() {
     s.treeDirty = false;
   }
 
-  async function copyFinalPrompt() {
-    const payload = resolvedFinalPrompt.value.trim();
+  async function copyFinalPrompt(language?: 'en'|'zh'|Event) {
+    const single=typeof language==='string' && splitBilingual(currentPrompt.value)?.[language];
+    const payload = (single ? applyPromptVariables(single,variableValues.value) : resolvedFinalPrompt.value).trim();
     if (!payload) return;
     try {
       if (window.promptree?.copyText) {
@@ -1041,6 +1163,7 @@ export function useSession() {
     setAllChecked,
     updateNodeLabel,
     updateNodePrompt,
+    updateIdea,
     addNode,
     reparentNode,
     deleteNode,

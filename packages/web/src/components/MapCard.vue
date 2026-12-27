@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
-import { X, ArrowUp, Link2, Lock, Unlock, Check, Sparkles, ArrowRight, Pencil } from 'lucide-vue-next';
-import { getRelationLabel, nodePath, protectedPath, type FeatureNode, type TreeIssue } from '@promptree/core';
+import { computed, nextTick, ref, watch } from 'vue';
+import { X, Link2, Lock, Unlock, Check, FileText, ArrowRight, Pencil } from 'lucide-vue-next';
+import { answerOnCanvas, decideSuggestion, checkedUrl, getRelationLabel, nodePath, protectedPath, type FeatureNode, type TreeIssue } from '@promptree/core';
 import { useSession } from '@/composables/useSession';
 import { useI18n } from '@/composables/useI18n';
+import { useSettings } from '@/composables/useSettings';
 const props = defineProps<{ node: FeatureNode; issues: TreeIssue[]; busy: boolean }>();
 const emit = defineEmits<{
   close: [];
@@ -11,10 +12,13 @@ const emit = defineEmits<{
   connect: [];
   go: [id: string];
   ask: [text: string];
+  saveIdea: [text: string];
   expand: [];
   recommend: [];
   checkImpact: [];
+  focusAnswer: [];
 }>();
+const custom = defineModel<string>('answerText', {required:true});
 const {
   activeSession: s,
   pushUndoSnapshot,
@@ -25,13 +29,18 @@ const {
 } = useSession();
 const { locale } = useI18n();
 const en = computed(() => locale.value === 'en');
-const path = computed(() => nodePath(s.value.tree, props.node.id));
+const { settings } = useSettings();
+const ideaMode = computed(() => s.value.scenario === 'idea');
+const thought = computed(() => (ideaMode.value && props.node.idea) || props.node.prompt);
+const autoCheck = computed(
+  () => !!s.value.impactModelRevision && s.value.impactModelRevision === settings.modelRevision
+);
 const locked = computed(() => protectedPath(s.value.tree, props.node.id));
 const links = computed(() => s.value.relations.filter((r) => [r.fromId, r.toId].includes(props.node.id)));
+const suggestion = computed(()=>props.node.pendingIdea==='suggestion');
 const q = computed(() => props.node.clarification);
-const choices = ref<string[]>([]),
-  custom = ref(''),
-  instruction = ref('');
+const choices = ref<string[]>([]);
+const editor = ref<HTMLTextAreaElement>();
 const edit = ref(false),
   draft = ref('');
 const relationName = (type: string) => (en.value ? type : getRelationLabel(type));
@@ -41,8 +50,8 @@ const answer = computed(() =>
 );
 watch(q, () => {
   choices.value = [];
-  custom.value = '';
 });
+watch(custom, text => { if (text.trim() && !q.value?.multiple) choices.value=[]; });
 function choose(option: string) {
   if (choices.value.includes(option)) choices.value = choices.value.filter((v) => v !== option);
   else if (q.value?.multiple) choices.value.push(option);
@@ -58,19 +67,27 @@ function mark() {
 function resolve(status: 'skipped' | 'answered' | 'pending') {
   const n = props.node,
     question = n.clarification;
-  if (!question || locked.value || (status === 'answered' && !answer.value)) return;
+  if (!question || props.busy || locked.value || (status === 'answered' && !answer.value)) return;
   pushUndoSnapshot();
   if (status === 'answered') {
-    n.originalPrompt ??= n.prompt;
-    const prefix = n.prompt.trim() === n.label.trim() ? '' : n.prompt.trimEnd() + '\n';
-    n.prompt = prefix + n.label + (en.value ? ': ' : '：') + answer.value;
-    for (const parent of path.value) parent.checked = true;
-    question.answer = answer.value;
-    notify(en.value ? 'Answer added to prompt' : '已将回答加入提示词');
-  }
-  question.status = status;
-  if (status === 'answered') committedNodes();
+    if (!answerOnCanvas(s.value,n.id,answer.value)) return;
+    notify(en.value ? 'Answer saved' : '已记下你的选择');
+  } else question.status=status;
+  custom.value='';
+  if (status === 'answered') committedNodes(undefined, n.idea === n.prompt ? n.id : undefined);
   mark();
+  return true;
+}
+defineExpose({submitAnswer: () => resolve('answered')});
+function decide(accept:boolean, wording?:string) {
+  if (locked.value || props.busy || !suggestion.value) return;
+  pushUndoSnapshot();
+  if (!decideSuggestion(s.value, props.node.id, accept, wording)) return;
+  custom.value='';
+  mark();
+  if (accept) committedNodes(undefined,wording ? props.node.id : undefined);
+  notify(accept ? (en.value?'Added to your prompt':'已采纳，提示词已更新') : (en.value?'Dismissed · Undo available':'已忽略，可撤销'));
+  emit('close');
 }
 function toggleLock() {
   if (locked.value && props.node.decision !== 'locked') return;
@@ -78,13 +95,21 @@ function toggleLock() {
   props.node.decision = locked.value ? 'auto' : 'locked';
   mark();
 }
-function save() {
-  if (!draft.value.trim() || locked.value) return;
-  updateNodePrompt(props.node.id, draft.value.trim());
-  edit.value = false;
+async function startEditing() {
+  draft.value = thought.value;
+  edit.value = true;
+  await nextTick();
+  editor.value?.focus();
 }
-function submit() {
-  if (instruction.value.trim() && !props.busy && !locked.value) emit('ask', instruction.value.trim());
+function save() {
+  const value = draft.value.trim();
+  if (!value || locked.value || props.busy) return;
+  if (suggestion.value) return decide(true,value);
+  if (value !== thought.value.trim()) {
+    if (ideaMode.value) emit('saveIdea', value);
+    else updateNodePrompt(props.node.id, value);
+  }
+  edit.value = false;
 }
 </script>
 <template>
@@ -99,7 +124,7 @@ function submit() {
     <div class="row">
       <strong class="truncate flex-1">{{ node.label }}</strong>
       <button
-        v-if="!locked || node.decision === 'locked'"
+        v-if="!node.pendingIdea && !edit && (!locked || node.decision === 'locked')"
         data-testid="map-lock"
         :title="en ? 'Lock or unlock branch' : '锁定或解锁分支'"
         @click="toggleLock"
@@ -112,160 +137,164 @@ function submit() {
     </div>
     <div v-if="edit">
       <textarea
+        ref="editor"
         v-model="draft"
+        :aria-label="ideaMode ? (en ? 'My idea' : '我的想法') : (en ? 'Section text' : '本段内容')"
         rows="4"
         data-testid="map-edit"
-        @keydown.ctrl.enter="save"
+        @keydown.ctrl.enter.prevent="save"
+        @keydown.meta.enter.prevent="save"
         @keydown.esc.stop="edit = false"
       />
-      <div class="row">
-        <button @click="edit = false">{{ en ? 'Cancel' : '取消' }}</button
-        ><button class="primary" data-testid="map-save" @click="save">{{ en ? 'Save' : '保存' }}</button>
-      </div>
-    </div>
-    <div v-else class="row">
-      <p class="excerpt flex-1">{{ node.prompt }}</p>
-      <button
-        v-if="!locked"
-        data-testid="map-pencil"
-        :aria-label="en ? 'Edit' : '编辑本段'"
-        @click="
-          draft = node.prompt;
-          edit = true;
-        "
-      >
-        <Pencil />
-      </button>
-    </div>
-    <div v-if="q?.status === 'pending' && !locked" class="question">
-      <b>{{ q.question }}</b>
-      <div class="row">
-        <button
-          v-for="opt in q.options"
-          :key="opt"
-          data-testid="map-choice"
-          :aria-pressed="choices.includes(opt)"
-          @click="choose(opt)"
-        >
-          {{ opt }}
-        </button>
-      </div>
-      <input
-        v-model="custom"
-        data-testid="map-custom"
-        :placeholder="en ? 'Your answer' : '自定义回答'"
-        @input="!q.multiple && (choices = [])"
-        @keydown.enter.prevent="resolve('answered')"
-      />
-      <div class="row">
-        <button @click="resolve('skipped')">{{ en ? 'Skip' : '跳过' }}</button>
-        <button :disabled="busy" data-testid="map-recommend" @click="emit('recommend')">
-          {{ en ? 'Ask AI' : '让 AI 建议' }}
-        </button>
-        <button
-          data-testid="map-confirm"
-          :disabled="!answer"
-          class="primary ml-auto"
-          @click="resolve('answered')"
-        >
-          <Check />{{ en ? 'Confirm' : '确认' }}
+      <div class="row justify-end mt-1">
+        <button @click="edit = false">{{ en ? 'Cancel' : '取消' }}</button>
+        <button class="primary" :disabled="busy || locked || !draft.trim()" data-testid="map-save" @click="save">
+          {{ suggestion ? (en?'Edit & accept':'修改并采纳') : (en ? 'Save' : '保存') }}
         </button>
       </div>
     </div>
-    <button v-if="q?.status === 'skipped' && !locked" @click="resolve('pending')">
-      {{ en ? 'Reopen question' : '重新回答问题' }}
-    </button>
-    <div v-if="links.length" class="links">
-      <div
-        v-for="rel in links"
-        :key="rel.id"
-        class="row"
-        :class="{ issue: issues.some((i) => i.relation.id === rel.id) }"
-      >
-        <button
-          class="flex-1"
-          data-testid="map-neighbor"
-          @click="emit('go', node.id === rel.fromId ? rel.toId : rel.fromId)"
-        >
-          <Link2 />{{ title(rel.fromId) }} {{ rel.type === 'sync' || rel.type === 'conflict' ? '↔' : '→' }}
-          {{ title(rel.toId) }} · {{ relationName(rel.type) }}<ArrowRight />
-        </button>
-        <button
-          data-testid="map-unlink"
-          :disabled="locked || protectedPath(s.tree, rel.fromId) || protectedPath(s.tree, rel.toId)"
-          :aria-label="en ? 'Remove link' : '删除关系'"
-          @click="deleteRelation(rel.id)"
-        >
-          <X />
-        </button>
-        <span
-          v-for="issue in issues.filter((i) => i.relation.id === rel.id)"
-          :key="issue.type"
-          class="w-full pl-6 text-rose-600 dark:text-rose-300"
-          >{{
-            (en
-              ? {
-                  conflict: 'Both alternatives selected',
-                  cycle: 'Circular dependency',
-                  depends: 'Required node unchecked',
-                }
-              : { conflict: '互斥的节点已同时勾选', cycle: '存在循环依赖', depends: '依赖的节点尚未勾选' })[
-              issue.type
-            ]
-          }}</span
-        >
-        <small v-if="rel.label">{{ rel.label }}</small>
-      </div>
-    </div>
-    <p v-if="locked" class="excerpt">{{ en ? 'Protected branch' : '此分支已保护' }}</p>
     <template v-else>
-      <div class="row controls">
-        <button data-testid="map-link" @click="emit('connect')"><Link2 />{{ en ? 'Link' : '连线' }}</button>
-        <button :disabled="busy" data-testid="map-split" @click="emit('expand')">
-          {{ en ? 'Split' : '细分' }}
-        </button>
+      <div v-if="node.pendingIdea!=='question'" class="row">
+        <p class="excerpt flex-1" data-testid="map-thought">{{ thought }}</p>
         <button
-          v-if="!q || q.status === 'skipped'"
-          :disabled="busy"
-          data-testid="map-ask"
-          @click="
-            emit(
-              'ask',
-              en ? 'Return one clarification question with options.' : '只提出一个关键澄清问题，给出可选答案。'
-            )
-          "
+          v-if="!locked"
+          data-testid="map-pencil"
+          :title="ideaMode ? (en ? 'Edit idea' : '修改想法') : (en ? 'Edit section' : '编辑本段')"
+          @click="startEditing"
         >
-          {{ en ? 'Ask' : '追问' }}
-        </button>
-        <button data-testid="map-inspect" class="ml-auto" @click="emit('inspect')">
-          <Sparkles />{{ en ? 'Polish & score' : '润色与评分' }}
+          <Pencil />
         </button>
       </div>
-      <button v-if="node.checked" data-testid="impact-once" :disabled="busy" @click="emit('checkImpact')">
+      <p v-if="node.suggestionReason && node.pendingIdea" class="reason" data-testid="thought-reason">{{node.suggestionReason}}</p>
+      <details v-if="suggestion && node.prompt!==thought && !custom.trim()" class="reason" data-testid="thought-preview">
+        <summary class="cursor-pointer">{{en?'Preview wording':'查看采纳后的提示词'}}</summary>
+        <p class="mt-1 whitespace-pre-wrap">{{node.prompt}}</p>
+      </details>
+      <div v-if="suggestion && !locked" class="row justify-end">
+        <button data-testid="thought-dismiss" :disabled="busy" @click="decide(false)">{{en?'Dismiss':'忽略'}}</button>
+        <button class="primary" data-testid="thought-accept" :disabled="busy" @click="decide(true,custom.trim() || undefined)"><Check/>{{custom.trim()?(en?'Accept my version':'采纳我的版本'):(en?'Accept idea':'采纳想法')}}</button>
+      </div>
+      <details v-if="node.evidence" class="text-xs text-[var(--text-secondary)] mb-3" data-testid="evidence">
+        <summary class="cursor-pointer truncate" :title="node.evidence.title">{{en?'Source':'资料原文'}} · {{node.evidence.title}}</summary>
+        <blockquote class="my-1 break-words">{{node.evidence.quote}}</blockquote>
+        <a v-if="checkedUrl(node.evidence.url)" :href="checkedUrl(node.evidence.url)" rel="noopener noreferrer" target="_blank" class="text-emerald-600">{{en?'Visit source':'查看网页'}}</a>
+      </details>
+      <div v-if="q?.status === 'pending' && !locked" class="question">
+        <b>{{ q.question }}</b>
+        <div class="row">
+          <button
+            v-for="opt in q.options"
+            :key="opt"
+            data-testid="map-choice"
+            :aria-pressed="choices.includes(opt)"
+            @click="choose(opt)"
+          >
+            {{ opt }}
+          </button>
+        </div>
+        <button class="text-left justify-self-start text-[var(--accent-cheap)]" data-testid="map-custom" @click="emit('focusAnswer')">
+          <Pencil/>{{en?'Write my own answer below':'在下方输入自己的答案'}}
+        </button>
+        <div class="row">
+          <button data-testid="map-skip" @click="resolve('skipped')">{{ en ? 'Skip' : '跳过' }}</button>
+          <button :disabled="busy" data-testid="map-recommend" @click="emit('recommend')">
+            {{ en ? 'Ask AI' : '让 AI 建议' }}
+          </button>
+          <button
+            data-testid="map-confirm"
+            :disabled="!answer || busy"
+            class="primary ml-auto"
+            @click="resolve('answered')"
+          >
+            <Check />{{ en ? 'Confirm' : '确认' }}
+          </button>
+        </div>
+      </div>
+      <button v-if="q?.status === 'skipped' && !locked" @click="resolve('pending')">
+        {{ en ? 'Reopen question' : '重新回答问题' }}
+      </button>
+      <div v-if="links.length" class="links">
+        <div
+          v-for="rel in links"
+          :key="rel.id"
+          class="row"
+          :class="{ issue: issues.some((i) => i.relation.id === rel.id) }"
+        >
+          <button
+            class="flex-1"
+            data-testid="map-neighbor"
+            @click="emit('go', node.id === rel.fromId ? rel.toId : rel.fromId)"
+          >
+            <Link2 />{{ title(node.id === rel.fromId ? rel.toId : rel.fromId) }}
+            <span class="relation-type">{{ rel.type === 'sync' || rel.type === 'conflict' ? '↔' : node.id === rel.fromId ? '→' : '←' }} {{ relationName(rel.type) }}</span>
+            <ArrowRight class="ml-auto" />
+          </button>
+          <button
+            data-testid="map-unlink"
+            :disabled="locked || protectedPath(s.tree, rel.fromId) || protectedPath(s.tree, rel.toId)"
+            :aria-label="en ? 'Remove link' : '删除关系'"
+            @click="deleteRelation(rel.id)"
+          >
+            <X />
+          </button>
+          <span
+            v-for="issue in issues.filter((i) => i.relation.id === rel.id)"
+            :key="issue.type"
+            class="w-full pl-6 text-rose-600 dark:text-rose-300"
+            >{{
+              (en
+                ? {
+                    conflict: 'Both alternatives selected',
+                    cycle: 'Circular dependency',
+                    depends: 'Required node unchecked',
+                  }
+                : { conflict: '互斥的节点已同时勾选', cycle: '存在循环依赖', depends: '依赖的节点尚未勾选' })[
+                issue.type
+              ]
+            }}</span
+          >
+          <small v-if="rel.label">{{ rel.label }}</small>
+        </div>
+      </div>
+      <p v-if="locked" class="excerpt">{{ en ? 'Protected branch' : '此分支已保护' }}</p>
+      <div v-if="!node.pendingIdea" class="row controls">
+        <template v-if="!locked">
+          <button data-testid="map-link" @click="emit('connect')"><Link2 />{{ en ? 'Link' : '连线' }}</button>
+          <button :disabled="busy" data-testid="map-split" @click="emit('expand')">
+            {{ en ? 'Split' : '细分' }}
+          </button>
+          <button
+            v-if="!q || q.status === 'skipped'"
+            :disabled="busy"
+            data-testid="map-ask"
+            @click="
+              emit(
+                'ask',
+                en ? 'Return one clarification question with options.' : '只提出一个关键澄清问题，给出可选答案。'
+              )
+            "
+          >
+            {{ en ? 'Ask' : '追问' }}
+          </button>
+        </template>
+        <button data-testid="map-inspect" class="ml-auto details-button" @click="emit('inspect')">
+          <FileText />{{ en ? 'View prompt' : '查看提示词' }}
+        </button>
+      </div>
+      <button
+        v-if="!locked && node.checked && !autoCheck"
+        class="check-links"
+        data-testid="impact-once"
+        :disabled="busy"
+        @click="emit('checkImpact')"
+      >
         <Link2 />{{ en ? 'Check related nodes with AI' : '用 AI 检查关联节点' }}
       </button>
-      <form class="row local" @submit.prevent="submit">
-        <input
-          v-model="instruction"
-          data-testid="map-local"
-          :placeholder="en ? 'Ask AI to revise this node' : '告诉 AI 怎么改这个节点…'"
-        />
-        <button
-          class="primary"
-          data-testid="map-send"
-          :disabled="busy || !instruction.trim()"
-          :aria-label="en ? 'Suggest changes' : '生成建议'"
-        >
-          <ArrowUp />
-        </button>
-      </form>
     </template>
-    <button v-if="locked" data-testid="map-inspect" @click="emit('inspect')">
-      {{ en ? 'View prompt' : '查看提示词' }}
-    </button>
   </div>
 </template>
 <style scoped>
+.reason{color:var(--text-secondary);line-height:1.6}
 .map-card {
   position: absolute;
   width: min(336px, calc(100% - 20px));
@@ -319,7 +348,8 @@ button.primary {
 }
 .excerpt {
   white-space: pre-wrap;
-  max-height: 85px;
+  font-size: 13px;
+  max-height: 112px;
   overflow: auto;
   color: var(--text-secondary);
   line-height: 1.7;
@@ -331,8 +361,7 @@ button.primary {
   display: grid;
   gap: 9px;
 }
-.question .row:first-of-type button,
-.controls button {
+.question .row:first-of-type button {
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
 }
@@ -344,8 +373,15 @@ button.primary {
   color: var(--accent-expensive);
 }
 .links {
-  border-block: 1px solid var(--border-hairline);
-  padding: 5px 0;
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 6px;
+}
+.relation-type,
+.check-links {
+  color: var(--text-secondary);
+}
+.check-links {
+  justify-self: start;
 }
 .links small {
   width: 100%;
@@ -361,14 +397,13 @@ textarea {
   width: 100%;
   min-width: 0;
 }
-.local {
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  padding: 4px;
+.controls {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
 }
-.local input {
-  border: 0;
-  flex: 1;
+.details-button {
+  color: var(--accent-cheap);
+  background: var(--accent-cheap-soft);
 }
 .controls button {
   padding: 5px 6px;

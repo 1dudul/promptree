@@ -1,13 +1,22 @@
 <script setup lang="ts">
+import { ref } from 'vue';
+import { outputLanguage } from '@promptree/core';
+import SkillDialog from './SkillDialog.vue';
+import { activeSkills } from '@/composables/useSkills';
 import {
+  BookOpen,
+  Languages,
   Plus,
   Folder,
+  Copy,
+  FileText,
   Moon,
   PanelLeft,
   Settings,
   Sun,
 } from 'lucide-vue-next';
 import { useSettings } from '@/composables/useSettings';
+import { useSession } from '@/composables/useSession';
 import { useWorkspace } from '@/composables/useWorkspace';
 import { useI18n } from '@/composables/useI18n';
 
@@ -20,20 +29,26 @@ const emit = defineEmits<{
   (e: 'open-settings', tab?: 'api' | 'limits' | 'general'): void;
   (e: 'open-workspace'): void;
   (e: 'create'): void;
+  (e: 'preview'): void;
 }>();
 
-const { settings, toggleTheme, hasValidModelConfig } = useSettings();
+const skills = ref<InstanceType<typeof SkillDialog>>();
+const { settings, toggleTheme } = useSettings();
 const { workspace } = useWorkspace();
 const { locale, toggleLocale, t } = useI18n();
 
-function shortModel(name: string): string {
-  return name.replace(/-\d{8}$/, '').split('/').pop() || name;
+const { activeSession, resolvedFinalPrompt, copyFinalPrompt } = useSession();
+function chooseLanguage(event:Event) {
+  const draft=activeSession.value;
+  draft.outputLanguage=outputLanguage((event.target as HTMLSelectElement).value);
+  draft.updatedAt=Date.now();
+  if (draft.tree.length) emit('preview');
 }
 </script>
 
 <template>
   <header
-    class="h-11 shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 flex items-center justify-between gap-3 select-none app-drag"
+    class="py-2 shrink-0 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 flex items-center justify-between gap-3 select-none app-drag"
   >
     <!-- Left -->
     <div class="flex items-center gap-0 sm:gap-1.5 min-w-0 app-no-drag">
@@ -50,57 +65,42 @@ function shortModel(name: string): string {
         promptree
       </span>
 
-      <span class="hidden sm:inline text-[var(--border-strong)]">/</span>
+      <template v-if="activeSession.tree.length">
+        <span class="hidden sm:inline text-[var(--border-strong)]">/</span>
+        <span class="hidden sm:block max-w-[24vw] text-xs text-[var(--text-secondary)] truncate" :title="activeSession.title">{{ activeSession.title }}</span>
+        <button v-if="activeSession.project || workspace" :title="t('topbar.workspaceTitle')" class="p-1" @click="emit('open-workspace')"><Folder class="size-4"/></button>
+      </template>
 
-      <button
-        type="button"
-        class="h-7 px-2 rounded-md text-xs flex items-center gap-1.5 transition-colors max-w-[180px]"
-        :class="
-          workspace
-            ? 'text-[var(--text-primary)] bg-[var(--bg-subtle)]'
-            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-        "
-        :title="t('topbar.workspaceTitle')"
-        @click="emit('open-workspace')"
-      >
-        <Folder class="w-3.5 h-3.5 shrink-0" />
-        <span class="hidden md:inline truncate">{{ workspace ? workspace.name : t('topbar.workspace') }}</span>
-      </button>
-
-      <button data-testid="new" class="flex items-center gap-1 text-xs px-2 py-1 rounded-md hover:bg-[var(--bg-subtle)]" @click="emit('create')">
+      <button data-testid="new" class="flex shrink-0 items-center gap-1 text-xs px-2 py-1 rounded-md hover:bg-[var(--bg-subtle)]" @click="emit('create')">
         <Plus class="size-4"/>{{ locale === 'zh' ? '新建' : 'New' }}
       </button>
     </div>
 
-    <!-- Center: Single active model pill -->
-    <div class="hidden xl:flex items-center text-xs app-no-drag min-w-0">
-      <button
-        type="button"
-        class="h-7 px-2.5 rounded-md min-w-0 flex items-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
-        :title="t('topbar.activeModel')"
-        @click="emit('open-settings', 'api')"
-      >
-        <span
-          class="w-1.5 h-1.5 rounded-full shrink-0"
-          :class="hasValidModelConfig() ? 'bg-emerald-500' : 'bg-amber-400'"
-        />
-        <span class="font-mono text-[11.5px] truncate">
-          {{ shortModel(settings.model.model) }}
-        </span>
+    <div class="flex items-center gap-1 app-no-drag shrink-0">
+      <label v-if="activeSession.scenario!=='project'" class="relative flex items-center gap-1 h-8 rounded-lg px-1.5 text-xs hover:bg-[var(--bg-subtle)]"
+        :title="locale==='zh'?'提示词语言 · 生成或润色时生效':'Prompt language for generation and polishing'">
+        <Languages class="size-4 pointer-events-none"/>
+        <span class="sr-only">{{locale==='zh'?'提示词语言':'Prompt language'}}</span>
+        <select class="cursor-pointer bg-transparent max-[740px]:absolute max-[740px]:inset-0 max-[740px]:w-full max-[740px]:opacity-0" data-testid="output-language"
+          :value="activeSession.outputLanguage ?? ''" @change="chooseLanguage">
+          <option value="">{{locale==='zh'?'跟随原文':'Match source'}}</option>
+          <option value="zh">中文</option>
+          <option value="en">English</option>
+          <option value="both">{{locale==='zh'?'中英双语':'中文 + English'}}</option>
+        </select>
+      </label>
+      <button data-testid="skills" class="flex items-center gap-1.5 rounded-lg px-2 h-8 hover:bg-[var(--bg-subtle)] text-xs" :title="activeSkills.map(s=>s.name).join(' · ') || 'Skills'" @click="skills?.open()">
+        <BookOpen class="size-4"/> <span class="hidden sm:inline">Skills</span> <span class="font-medium text-emerald-700 dark:text-emerald-400">{{activeSkills.length}}</span>
       </button>
-    </div>
-
-    <!-- Right -->
-    <div class="flex items-center gap-1 app-no-drag">
-      <button
-        v-if="!hasValidModelConfig()"
-        type="button"
-        class="hidden sm:inline h-6 px-2.5 rounded-full bg-amber-50 border border-amber-200 text-[11px] text-amber-800 hover:bg-amber-100 transition-colors mr-1 whitespace-nowrap"
-        @click="emit('open-settings', 'api')"
-      >
-        {{ t('topbar.setupApi') }}
-      </button>
-
+      <template v-if="activeSession.tree.length">
+        <button data-testid="preview" class="flex items-center gap-1.5 rounded-lg px-2 h-8 hover:bg-[var(--bg-subtle)] text-xs" @click="emit('preview')">
+          <FileText class="size-4"/>{{ locale === 'zh' ? '预览' : 'Preview' }}
+        </button>
+        <button data-testid="copy-prompt" class="flex items-center gap-1.5 rounded-lg px-3 h-8 text-xs bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white" :disabled="!resolvedFinalPrompt.trim()" @click="copyFinalPrompt">
+          <Copy class="size-3.5"/><span class="hidden sm:inline">{{ locale === 'zh' ? '复制提示词' : 'Copy prompt' }}</span><span class="sm:hidden">{{ locale === 'zh' ? '复制' : 'Copy' }}</span>
+        </button>
+        <span class="mx-1 h-4 w-px bg-[var(--border-strong)]"/>
+      </template>
       <button
         type="button"
         class="h-7 px-1.5 rounded-md font-mono text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
@@ -130,4 +130,5 @@ function shortModel(name: string): string {
       </button>
     </div>
   </header>
+  <SkillDialog ref="skills" @setup="emit('open-settings', 'api')"/>
 </template>

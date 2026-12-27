@@ -1,5 +1,7 @@
+import { skillMessages } from './useSkills';
 import { computed, onUnmounted, ref, shallowRef, watch, type ComputedRef } from 'vue';
 import {
+  inferIntent,  applyIdeaWording, readReflection, placeReflection,
   impactContext,
   impactMessages,
   parseImpacts,
@@ -56,13 +58,28 @@ export function useImpact(revision: ComputedRef<string>, needApi: () => void) {
             detail.value = en.value ? 'No other eligible nodes' : '无其他可检查的节点';
             return;
           }
-          const raw = await sharedLlmClient.stream({ ...settings.model }, impactMessages(context, en.value), {
+          const messages = impactMessages(context, en.value);
+          const requestMessages = context.sources.some(x => x.polish) ? skillMessages(messages, 'polish', s.value.intent ?? inferIntent(s.value.rawInput)) : messages;
+          const raw = await sharedLlmClient.stream({ ...settings.model }, requestMessages, {
             signal: request.signal,
             jsonObject: true,
             onChunk: () => {},
           });
           if (request.signal.aborted || baseline !== revision.value) return;
           suggestions.value = parseImpacts(raw, s.value, context);
+          if (applyIdeaWording(raw, s.value, context, suggestions.value)) {
+            // Our own wording belongs to the originating edit, with the same undo snapshot.
+            baseline = revision.value;
+            notify(en.value ? 'Prompt updated · Your idea is preserved' : '已润色提示词，保留你的原话');
+          }
+          if (!suggestions.value.length && s.value.scenario==='idea' && !manual) {
+            const next=readReflection(raw,s.value);
+            if (next && placeReflection(s.value,next)) {
+              s.value.updatedAt=Date.now();
+              baseline=revision.value;
+              notify(en.value?'A new idea is on the map':'导图上有一条新想法，等你看看');
+            }
+          }
           state.value = suggestions.value.length ? 'ready' : 'clear';
           detail.value =
             (en.value ? 'Checked ' : '已检查 ') +
@@ -83,14 +100,24 @@ export function useImpact(revision: ComputedRef<string>, needApi: () => void) {
   }
   // An edit supersedes pending suggestions. Coalesce rapid additions using the earliest before image.
   watch([revision, impactEvent], ([, event], [, previous]) => {
+    if (event === previous && revision.value === baseline) return;
     if (!enabled.value || event === previous || !event || event.sessionId !== s.value.id) {
       reset();
       return;
     }
     const merged = new Map<string, ImpactSource>();
     const earlier = state.value === 'checking' ? pendingSources.filter((x) => !x.manual) : [];
-    for (const x of [...earlier, ...event.changes]) if (!merged.has(x.id)) merged.set(x.id, x);
+    for (const x of [...earlier, ...event.changes]) {
+      const first = merged.get(x.id);
+      merged.set(x.id, first ? { ...first, polish: x.polish } : x);
+    }
     schedule([...merged.values()]);
+  });
+  watch(state, (value, _, cleanup) => {
+    if (value === 'clear') {
+      const id = setTimeout(reset, 2800);
+      cleanup(() => clearTimeout(id));
+    }
   });
   watch(() => s.value.id, reset, { flush: 'sync' });
   onUnmounted(reset);

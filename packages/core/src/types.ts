@@ -55,7 +55,27 @@ export interface Clarification {
   answer?: string;
 }
 
+export interface MapSource {
+  title: string;
+  text: string;
+  url?: string;
+}
+export type Evidence = { title: string; quote: string; url?: string };
+
 export interface FeatureNode {
+  /** A draft on the canvas. Selecting an ancestor never accepts this node. */
+  confirmedIdea?: boolean;
+  /** Exact prompt that already incorporates the user's translated clarification. */
+  translatedAnswerPrompt?: string;
+  pendingIdea?: 'suggestion' | 'question';
+  suggestionReason?: string;
+  evidence?: Evidence;
+  /** Current user-facing thought. Older sessions display prompt when absent. */
+  idea?: string;
+  /** First recorded wording, independent of the prompt revision history. */
+  originalIdea?: string;
+  /** Last user instruction accepted for this node, never sourced from a model reply. */
+  lastInstruction?: string;
   clarification?: Clarification;
   sourceState?: 'new' | 'changed' | 'missing' | 'review';
   sourceDescription?: string;
@@ -88,6 +108,8 @@ export interface NodeRelation {
 }
 
 export interface TreeDecomposeResult {
+  directions?: import('./exploration.js').Direction[];
+  intent?: import('./intent.js').Intent;
   thinking: string;
   nodes: FeatureNode[];
   relations: NodeRelation[];
@@ -153,6 +175,12 @@ export interface ProjectLink {
 }
 
 export interface SessionRecord {
+  outputLanguage?: import('./output-language.js').OutputLanguage;
+  directions?: import('./exploration.js').Direction[];
+  intent?: import('./intent.js').Intent;
+  dismissedIdeas?: string[];
+  mapNotice?: string;
+  mapSources?: {title:string;url?:string}[];
   project?: ProjectLink;
   id: string;
   title: string;
@@ -205,6 +233,8 @@ export interface ExportAdapter {
 }
 
 export interface SavedTemplate {
+  outputLanguage?: import('./output-language.js').OutputLanguage;
+  intent?: import('./intent.js').Intent;
   scenario?: SessionRecord['scenario'];
   layout?: SessionRecord['layout'];
   id: string;
@@ -232,6 +262,7 @@ export interface HttpProxyRequest {
 }
 
 export interface StreamHandlers {
+  onFinishReason?: (reason:string) => void;
   jsonObject?: boolean;
   onChunk: (delta: string) => void;
   onDone?: (fullText: string) => void;

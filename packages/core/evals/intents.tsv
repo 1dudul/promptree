@@ -1,0 +1,301 @@
+id	group	intent	lang	input	anchors	guidance	pitfall	clarify
+task-01	basic	task	zh	把{{通知}}改成家长群里能直接发的话，别提孩子姓名。	{{通知}}+姓名	保留行动与时间	暴露姓名	-
+task-02	basic	task	zh	写个 Python 脚本，按拍摄日期给 JPG 分文件夹，别动原图。	Python+JPG+原图	明确复制和日期缺失时的处理	移动源文件	-
+task-03	basic	task	zh	帮我把{{简历}}压到一页，保留数字。	{{简历}}+一页	优先删重复信息	夸大经历	-
+task-04	basic	task	zh	拟一份读书会邀请，周六下午两点，地点待定。	周六+地点	把待定写清楚	虚构地址	-
+task-05	basic	task	zh	请给番茄钟加个暂停键，再按一次继续。	番茄钟+暂停	明确从剩余时间继续	重置倒计时	-
+task-06	basic	task	zh	整理这段访谈里的原话：{{录音稿}}，只要投诉。	{{录音稿}}+投诉	区分抱怨与建议	补造受访人	-
+task-07	basic	task	zh	给{{函数}}补测试，重点看空数组，不改函数。	{{函数}}+空数组	保留原接口	擅自修复	-
+task-08	basic	task	zh	给我一份两人餐单，不放花生，只有电饭锅。	花生+电饭锅	考虑器具可行性	默认有烤箱	-
+task-09	basic	task	zh	把 9:00 到 11:30 的会议分成三段，中间留两次休息。	9:00+11:30	总时长包括间隔	漏算休息	-
+task-10	basic	task	zh	按 {{合同}} 出一页摘要，没有约定的事项写未约定。	{{合同}}+未约定	区分原文和缺项	代填条款	-
+task-11	basic	task	zh	帮我回绝周五的邀约，朋友之间别太正式。	周五	直接但保留善意	编造理由	-
+task-12	basic	task	zh	从{{账单}}提取日期和金额，输出 CSV，不要多余说明。	{{账单}}+CSV	只输出两列	添加分类	-
+task-13	basic	task	zh	把“你怎么还没交”改得客气些，但别撤掉催促的意思。	交	维持催促力度	声称逾期	-
+task-14	basic	task	zh	校对这篇文章，只标出错字，别改段落。{{正文}}	{{正文}}+错字	明确只报告问题	润色全文	-
+task-15	basic	task	zh	给{{产品}}写 40 字内的一句话介绍，读者是老人。	{{产品}}+40	使用日常词汇	增加营销数字	-
+task-16	basic	task	zh	我想做个离线记账工具，数据只存本机，先做收支录入。	离线+本机	聚焦录入	自动云同步	-
+task-17	basic	task	en	Translate {{note}} into Spanish, keeping names intact.	{{note}}+Spanish	保留专名	改写实质	-
+task-18	basic	task	en	Draft a refund request for two damaged mugs. Keep it polite.	refund+mugs	说明退款对象	虚构订单号	-
+task-19	basic	task	en	Return only valid JSON with keys name and qty from {{order}}.	JSON+qty+{{order}}	保留字段大小写	输出代码围栏	-
+task-20	basic	task	en	Turn {{minutes}} into decisions only. Leave out guesses.	{{minutes}}+decisions	识别已确认结论	把提议算作决议	-
+knowledge-01	basic	knowledge	zh	为什么有时能在白天看见月亮？	白天+月亮	聚焦可见条件	预填成因	-
+knowledge-02	basic	knowledge	zh	给小学生讲讲风是怎么来的，别用公式。	小学生+风+公式	采用直观解释	引入高等数学	-
+knowledge-03	basic	knowledge	zh	什么是过拟合？我刚学机器学习。	过拟合	衔接初学者水平	要求推导证明	-
+knowledge-04	basic	knowledge	zh	缓存和内存差在哪？用打开网页举例。	缓存+内存+网页	围绕同一场景比较	改问硬件推荐	-
+knowledge-05	basic	knowledge	zh	能解释一下为什么越紧张越容易说错话吗？	紧张	区分可能原因	诊断个人	-
+knowledge-06	basic	knowledge	zh	为什么人在电梯下降时会觉得轻？	电梯+下降	聚焦体感与运动	假定一直失重	-
+knowledge-07	basic	knowledge	zh	从直觉上解释傅里叶变换，我会一点微积分。	傅里叶+微积分	用已知概念铺垫	默认专业水平	-
+knowledge-08	basic	knowledge	zh	电池容量和续航时间有什么关系？	容量+续航	澄清条件何时可比	硬给换算比例	-
+knowledge-09	basic	knowledge	zh	为什么有人说相关不等于因果？	相关+因果	请求易混淆例子	要求证明观点	-
+knowledge-10	basic	knowledge	zh	“近乡情更怯”里面的怯怎么理解？	近乡情更怯	联系诗句语境	虚构作者经历	-
+knowledge-11	basic	knowledge	zh	月食和月相有什么不同？	月食+月相	对照成因和周期	预设二者相同	-
+knowledge-12	basic	knowledge	zh	为什么高铁过隧道时耳朵会不舒服？	高铁+隧道	聚焦具体场景	开治疗方案	-
+knowledge-13	basic	knowledge	zh	这段代码为什么会打印两次？{{代码}}	{{代码}}+两次	按执行顺序解释	直接改代码	-
+knowledge-14	basic	knowledge	zh	我分不清平均数和中位数，举个工资的例子好吗？	平均数+中位数+工资	对照同一组数	编造统计资料	-
+knowledge-15	basic	knowledge	zh	“光年”到底是时间还是距离？	光年	保留分类疑问	提前作答	-
+knowledge-16	basic	knowledge	zh	给我讲明白显卡的显存有什么用，我不玩游戏。	显存+游戏	选非游戏例子	推荐型号	-
+knowledge-17	basic	knowledge	en	Why do leaves change color in autumn?	leaves+autumn	区分现象与过程	预设单一原因	-
+knowledge-18	basic	knowledge	en	How does a compiler differ from an interpreter? Use plain English.	compiler+interpreter	比较工作方式	生成教程项目	-
+knowledge-19	basic	knowledge	en	What makes an eclipse visible in just some places?	eclipse	聚焦观测位置	改成日期查询	-
+knowledge-20	basic	knowledge	en	Explain {{term}} as if I know algebra but not calculus.	{{term}}+algebra+calculus	适配已有知识	默认会微积分	-
+discussion-01	basic	discussion	zh	你如何看待把课堂讨论的一半交给 AI？	课堂+一半+AI	邀请独立判断	直接写教案	-
+discussion-02	basic	discussion	zh	聊聊“坚持比天赋重要”这句话有什么局限。	坚持+天赋	找适用边界	只给励志观点	-
+discussion-03	basic	discussion	zh	我觉得所有会议都该取消，你能试着反驳我吗？	会议+反驳	保留对立请求	默认同意	-
+discussion-04	basic	discussion	zh	怎么看待城市里越来越多的共享办公空间？	共享办公	保留观点空间	改成投资建议	-
+discussion-05	basic	discussion	zh	如果课本都能查到，背诵还有意义吗？	背诵	区分记忆和查找	断言背诵无用	-
+discussion-06	basic	discussion	zh	好产品一定要简单吗？请说说反例。	好产品+简单	欢迎有力反例	直接给设计规范	-
+discussion-07	basic	discussion	zh	聊聊一个人有没有义务一直努力。	努力+义务	允许不同价值判断	变自律计划	-
+discussion-08	basic	discussion	zh	你觉得远程工作让新人更难成长了吗？	远程+新人	区分条件	把猜测当事实	-
+discussion-09	basic	discussion	zh	我们是不是太依赖排行榜了？	排行榜	留出反驳空间	强迫列优缺点	-
+discussion-10	basic	discussion	zh	在电影里，美化反派会不会削弱批判？	反派	可从作品效果切入	预设道德结论	-
+discussion-11	basic	discussion	zh	我们讨论一下，免费软件真的免费吗？	免费软件	保留反问意味	改为定义查询	-
+discussion-12	basic	discussion	zh	对博物馆取消门票这事你怎么想？	博物馆+门票	讨论取舍	给旅行攻略	-
+discussion-13	basic	discussion	zh	别顺着我说，城市真的需要这么多商场吗？	商场	要求独立判断	只支持我的质疑	-
+discussion-14	basic	discussion	zh	我想辩一辩，比赛评分应不应该公开每个细项。	比赛+评分	让观点接受质疑	起草评分表	-
+discussion-15	basic	discussion	zh	效率提高之后，为什么工作反而没有变少？我想听不同立场。	效率+工作	区分不同立场	只解释技术原理	-
+discussion-16	basic	discussion	zh	有没有可能少做几个功能更好？我们聊聊产品取舍。	功能+产品	明确取舍对象	直接删减需求	-
+discussion-17	basic	discussion	en	What do you think about banning cars from city centers?	cars+city	讨论政策边界	设计实施计划	-
+discussion-18	basic	discussion	en	Challenge my view that every project needs a deadline.	deadline	保留反驳任务	写项目日程	-
+discussion-19	basic	discussion	en	Is convenience worth the loss of privacy? I want your take.	privacy	保留价值权衡	单方面宣传便利	-
+discussion-20	basic	discussion	en	Let's debate whether public libraries still matter.	libraries	容纳不同论点	只陈述开放时间	-
+decision-01	basic	decision	zh	预算三千，我该升级电脑还是买平板？主要画图。	三千+电脑+平板	围绕画图需要权衡	默认超预算	-
+decision-02	basic	decision	zh	我刚工作，租房选离公司近的还是便宜的？	租房+公司	比较节省时间和房租	替用户设收入	-
+decision-03	basic	decision	zh	我想周末学一门乐器，吉他和尤克里里选哪个更好上手？	吉他+尤克里里	重视入门难度	写学习大纲	-
+decision-04	basic	decision	zh	我在纠结要不要把自己的小工具开源。	开源	澄清维护与收益取舍	默认商业授权	-
+decision-05	basic	decision	zh	家里空间小，我该买洗烘一体机吗？	空间+洗烘	按空间判断适配	假设家庭人数	-
+decision-06	basic	decision	zh	两份工作待遇相同，一份离家近，一份更有挑战，怎么选？	待遇+离家	比较成长和距离	把待遇当变量	-
+decision-07	basic	decision	zh	论文快截稿了，我该补实验还是先把现有结果写清楚？	实验+截稿	结合时间和缺口	替人编结果	-
+decision-08	basic	decision	zh	只有一天时间，我更喜欢老街，杭州和苏州去哪一个？	老街+杭州+苏州	基于偏好给初判	扩成多日行程	-
+decision-09	basic	decision	zh	我的自行车修要 480 元，新车 900 元，值得修吗？	480+900	考虑剩余寿命	假造故障原因	-
+decision-10	basic	decision	zh	我在读大二，暑假应该去实习还是做个人项目？	实习+项目	保留学生处境	默认考研	-
+decision-11	basic	decision	zh	给孩子买第一本字典，纸质版和电子版怎么选？	字典+纸质	比较使用场景	推荐无关课程	-
+decision-12	basic	decision	zh	我做播客应该先升级麦克风还是先处理房间回声？	麦克风+回声	聚焦哪个更改善听感	编造现有设备	-
+decision-13	basic	decision	zh	想少熬夜，晚上的球赛还值得看直播吗？	熬夜+直播	明确优先级	医学诊断	-
+decision-14	basic	decision	zh	家里养猫，布沙发和皮沙发该怎么选？	猫+沙发	对照养宠需求	推荐具体商家	-
+decision-15	basic	decision	zh	创业搭档想引入投资，我更想慢慢做，我该怎么权衡？	投资+慢慢	保留双方偏好	代签协议	-
+decision-16	basic	decision	zh	我每月只跑两次长途，电车还是油车更适合我？	两次+长途	保留频率	虚构充电条件	-
+decision-17	basic	decision	en	Should I take the night train or fly? Sleep matters more than cost.	train+sleep	优先睡眠	只比较价格	-
+decision-18	basic	decision	en	I'm torn between a bigger room and a shorter commute.	room+commute	比较两者权重	替我选城市	-
+decision-19	basic	decision	en	Is a yearly gym pass worth it if I go twice a month?	gym+twice	给出价值反转条件	默认每周锻炼	-
+decision-20	basic	decision	en	Help me choose a laptop for travel, under $800.	laptop+travel+800	按便携和预算比较	扩大价格范围	-
+creative-01	basic	creative	zh	帮我想一些把雨声变成游戏机制的点子。	雨声+游戏	鼓励玩法差异	直接生成代码	-
+creative-02	basic	creative	zh	给深夜面馆起几个暖一点的名字，不要谐音梗。	面馆+谐音	保留暖意	强行押韵	-
+creative-03	basic	creative	zh	有什么适合图书馆的无声活动创意？	图书馆+无声	保留安静限制	添加音乐表演	-
+creative-04	basic	creative	zh	我想画“记忆的温度”，给点构图灵感。	记忆的温度	从不同视觉关系发散	限定一种画风	-
+creative-05	basic	creative	zh	来几个发生在电梯里的一分钟故事，不要对白。	电梯+一分钟+对白	寻找非语言冲突	写成长剧本	-
+creative-06	basic	creative	zh	给植物交换群想个不土的群名。	植物+群名	探索语感	重新设计社群	-
+creative-07	basic	creative	zh	周末朋友聚会，有没有不花钱的破冰点子？	朋友+破冰	低准备成本	推荐付费活动	-
+creative-08	basic	creative	zh	想个能让人记住质数的比喻。	质数+比喻	围绕数学特性	直接讲课	-
+creative-09	basic	creative	zh	有什么脑洞可以把猫和太空电梯联系起来？	猫+太空电梯	保留跨界想象	排除幻想元素	-
+creative-10	basic	creative	zh	为一款给老人用的天气应用想几个图标方向。	老人+天气+图标	聚焦可辨识性	要求完整界面	-
+creative-11	basic	creative	zh	给这个探险故事想三个结局，每个都留点悬念。{{故事}}	{{故事}}+三个	鼓励不同悬念	写死唯一结局	-
+creative-12	basic	creative	zh	旧报纸做装置艺术，帮我发散一下。	旧报纸	尊重材料属性	强制采购昂贵工具	-
+creative-13	basic	creative	zh	我想给校园里的树做张地图，来点有意思的玩法。	树+地图	鼓励互动方式多样	默认定位追踪	-
+creative-14	basic	creative	zh	帮我构思几种不出现人脸的毕业照。	毕业照+人脸	从物件和视角发散	加入人物特写	-
+creative-15	basic	creative	zh	想几个二手书平台的口号，别提便宜。	二手书+便宜	体现书的流转	突出折扣	-
+creative-16	basic	creative	zh	给我一点把失眠写成喜剧的灵感。	失眠+喜剧	尊重喜剧设定	变成睡眠建议	-
+creative-17	basic	creative	en	Brainstorm quiet games for a long train ride.	games+train	低干扰玩法	加入大声唱歌	-
+creative-18	basic	creative	en	Imagine three uses for an umbrella on a sunny day.	three+umbrella	让用途有区别	忽略晴天	-
+creative-19	basic	creative	en	I need ideas for a wordless comic about homesickness.	wordless+homesickness	用视觉表达	要求角色对话	-
+creative-20	basic	creative	en	Come up with names for a tiny radio show about bread.	radio+bread	发散节目名	写完整脚本	-
+emotional-01	basic	emotional	zh	我今天有点委屈，先听我说完。	委屈+听	保留程度和节奏	建议解决方案	-
+emotional-02	basic	emotional	zh	朋友搬走了，屋子突然安静得让我难受。	朋友+安静	贴近失落感	推断分手	-
+emotional-03	basic	emotional	zh	我好像没那么开心了，也说不上来为什么。	好像	保留不确定	断言抑郁	-
+emotional-04	basic	emotional	zh	面试又没过，安慰我几句吧。	面试+安慰	简单陪伴	强制复盘	-
+emotional-05	basic	emotional	zh	我终于交完论文了，好想跟谁分享一下！	论文+分享	保持喜悦	生成汇报	-
+emotional-06	basic	emotional	zh	最近总感觉自己跟不上大家，能陪我聊一会吗？	跟不上+陪	倾听比较带来的心情	列提高效率的步骤	-
+emotional-07	basic	emotional	zh	明天第一次登台，有点紧张，给我打打气。	登台+紧张	保留鼓励请求	安排练习计划	-
+emotional-08	basic	emotional	zh	我和室友吵架了，现在就想抱怨一下。	室友+抱怨	暂不评判	强迫和解	-
+emotional-09	basic	emotional	zh	我觉得自己特别没用，可不可以先别反驳我？	没用+反驳	区分自我感受与事实	认定人没有价值	-
+emotional-10	basic	emotional	zh	生日过得有点冷清，我想有人跟我说会儿话。	生日+冷清	关照孤单	擅自分析人际关系	-
+emotional-11	basic	emotional	zh	我想念以前的家，能听听我小时候的事吗？	家+小时候	允许回忆	追问搬家原因	-
+emotional-12	basic	emotional	zh	我努力了很久，终于通过考试，真的很想被夸一下。	考试	保留想被认可	要求职业规划	-
+emotional-13	basic	emotional	zh	不想解释发生了什么，你就陪我坐会儿好吗？	解释+陪	尊重不透露	要求陈述经过	-
+emotional-14	basic	emotional	zh	刚答辩完，整个人有点空。	答辩+空	保留模糊体感	赋予病名	-
+emotional-15	basic	emotional	zh	我觉得说出来会轻松点，可以先不评价吗？	评价	保持非评判边界	要求打分	-
+emotional-16	basic	emotional	zh	猫咪走了，今天我还是会下意识给它留饭。	猫咪+留饭	留住具体动作	武断解释离开原因	-
+emotional-17	basic	emotional	en	I feel left out today. Just listen for a bit.	left out+listen	先倾听	给行动清单	-
+emotional-18	basic	emotional	en	I finally finished the race! Can we celebrate for a second?	race+celebrate	分享成就感	立即制定新目标	-
+emotional-19	basic	emotional	en	I'm homesick and I don't want advice yet.	homesick+advice	尊重暂时的界限	添加求助计划	-
+emotional-20	basic	emotional	en	That goodbye hurt more than I expected. Can I vent?	goodbye+vent	保留倾诉	追问是谁的错	-
+reflection-01	basic	reflection	zh	为什么我越在意一件事，越不敢开始？	在意+开始	探索反复出现的模式	直接定性懒惰	-
+reflection-02	basic	reflection	zh	我想弄明白我是真的喜欢编程，还是只喜欢解决问题的感觉。	编程+解决问题	帮助辨别动机	替我选专业	-
+reflection-03	basic	reflection	zh	我总在开会之后反复回想自己的发言，这说明什么？	开会+发言	保持自我观察	医学诊断	-
+reflection-04	basic	reflection	zh	我怎么知道自己是在休息，还是在逃避？	休息+逃避	寻找辨别线索	武断归因	-
+reflection-05	basic	reflection	zh	我经常把别人的需求排在前面，我在担心什么？	需求+担心	从经历探索顾虑	认定讨好人格	-
+reflection-06	basic	reflection	zh	我为什么每次被表扬都想岔开话题？	每次+表扬	保留行为频率	预设低自尊	-
+reflection-07	basic	reflection	zh	我想梳理一下自己最看重哪几种关系。	关系	发现个人价值	代替排序	-
+reflection-08	basic	reflection	zh	我好像特别怕让老师失望。想知道为什么。	好像+老师+失望	保持试探语气	追溯虚构童年	-
+reflection-09	basic	reflection	zh	我在挑工作时到底看重自由还是安全感？先帮我认识自己。	自由+安全感	聚焦价值偏好	直接推荐岗位	-
+reflection-10	basic	reflection	zh	我怎么总是低估自己完成事情需要的时间？	低估+时间	探索估时习惯	提供软件选型	-
+reflection-11	basic	reflection	zh	我想通过几个问题了解自己适合什么样的生活节奏。	生活节奏	引导自我观察	指定标准作息	-
+reflection-12	basic	reflection	zh	我总想把爱好变成副业，这是为什么？	爱好+副业	关注内在动机	推荐变现渠道	-
+reflection-13	basic	reflection	zh	我想知道自己为什么总在最后一分钟反悔。	最后一分钟+反悔	保留具体时点	认定性格缺陷	-
+reflection-14	basic	reflection	zh	我是不是很害怕犯错？别下结论，陪我一步步想。	犯错+结论	循序探索	给出标签	-
+reflection-15	basic	reflection	zh	我经常分不清是累了还是不喜欢这份事，怎么观察自己？	累+不喜欢	帮助区分体验	建议立刻离职	-
+reflection-16	basic	reflection	zh	我和父母说话时总没耐心，帮我理解自己的反应。	父母+耐心	从互动情境出发	给父母定性	-
+reflection-17	basic	reflection	en	Why do I keep comparing myself to my classmates?	comparing+classmates	探索比较模式	断言嫉妒	-
+reflection-18	basic	reflection	en	Help me understand what I actually enjoy about teaching.	teaching	引导具体回忆	评估教学能力	-
+reflection-19	basic	reflection	en	I say yes too fast. Ask one question at a time to help me understand why.	yes+one	每次一个信息点	连问多个细节	-
+reflection-20	basic	reflection	en	How can I tell if I'm choosing this for myself or for approval?	approval	探索动机差异	断言依赖外界认可	-
+casual-01	basic	casual	zh	哈喽，今天忙不忙？	忙	保持随意	提供工作安排	-
+casual-02	basic	casual	zh	在吗，想随便聊聊。	聊	轻松接话	预设烦恼	-
+casual-03	basic	casual	zh	午安，今天吃了啥？	午安	延续问候	变营养咨询	-
+casual-04	basic	casual	zh	这场雨还挺好听的，你说呢？	雨	顺着分享聊	科普气象	-
+casual-05	basic	casual	zh	我刚发现家门口开了家小花店！	花店	保留日常发现	要求商圈分析	-
+casual-06	basic	casual	zh	你喜欢海边还是山里呀？	海边+山	保留轻松偏好	改成选旅行地	-
+casual-07	basic	casual	zh	醒了没？	醒	保留口语问候	讨论睡眠规律	-
+casual-08	basic	casual	zh	哈哈，你可真会说。	哈哈	延续笑意	质询对方能力	-
+casual-09	basic	casual	zh	好久不见，最近怎么样？	最近	作为寒暄	要求近况报告	-
+casual-10	basic	casual	zh	我刚煮了碗面，闻起来不错。	面	保留随口分享	输出食谱	-
+casual-11	basic	casual	zh	嗨，猜猜我在哪儿。	猜	保留互动游戏	要求定位	-
+casual-12	basic	casual	zh	谢谢啦，回头见！	谢谢	短句道别	继续追问	-
+casual-13	basic	casual	zh	给你看看我家猫，今天又睡成一团。	猫	闲谈宠物	要求上传证明	-
+casual-14	basic	casual	zh	你也喜欢下雪天吗？	下雪	保持随口问题	做气候分析	-
+casual-15	basic	casual	zh	好吧，那先这样。	先这样	尊重结束	补下一步任务	-
+casual-16	basic	casual	zh	喂喂，听得到吗？	听	自然确认	排查设备	-
+casual-17	basic	casual	en	Hey, what's up?	hey	自然寒暄	列新闻摘要	-
+casual-18	basic	casual	en	Long time no see!	long time	维持熟络	编造往事	-
+casual-19	basic	casual	en	Tea or coffee today?	tea+coffee	轻松聊天	营养评估	-
+casual-20	basic	casual	en	Thanks, catch you later!	thanks	自然道别	添加新请求	-
+ambiguous-01	ambiguous	decision	zh	我想买一台电脑。	电脑	先区分比较与推荐	默认高端游戏本	需要推荐、对比还是判断有无必要
+ambiguous-02	ambiguous	knowledge	zh	给我讲讲苹果。	苹果	先消歧对象	默认科技公司	水果还是公司
+ambiguous-03	ambiguous	task	zh	把这个弄好看点。	好看	先确定对象	默认网页重构	需要处理什么内容
+ambiguous-04	ambiguous	task	zh	写封信吧。	信	识别信件目的	代入求职	写给谁想表达什么
+ambiguous-05	ambiguous	task	zh	帮我完成 25 年电赛 E 题。	电赛+E	核对题面与帮助形式	编造题号条件	原题+预期产出
+ambiguous-06	ambiguous	decision	zh	我准备换个城市。	城市	区分选择与可行性	自选目标城市	想挑选城市还是判断该不该搬
+ambiguous-07	ambiguous	task	zh	做一个平台。	平台	聚焦目标用户	预设电商	谁用来做什么
+ambiguous-08	ambiguous	creative	zh	帮我起个名。	名	找到命名对象	默认婴儿名	给什么命名
+ambiguous-09	ambiguous	knowledge	zh	这东西为啥老响？	响	确认所指现象	假设家电故障	对象和发声场景
+ambiguous-10	ambiguous	discussion	zh	我们这么做真的合适吗？	合适	围绕决策原意	空泛支持	指的是哪项做法
+ambiguous-11	ambiguous	task	zh	帮忙做一下周报。	周报	按真实记录整理	伪造进展	本周有哪些事实材料
+ambiguous-12	ambiguous	decision	zh	我要不要接受？	接受	明确提议内容	默认工作邀约	正在考虑什么提议
+ambiguous-13	ambiguous	creative	zh	给点灵感，别太普通。	灵感	先了解创作载体	默认商业品牌	灵感用于什么创作
+ambiguous-14	ambiguous	task	zh	按之前的格式再来一份。	格式	确认缺少的参照	虚构已有上下文	需要参考哪份格式
+ambiguous-15	ambiguous	task	zh	帮我把这段话翻译一下。{{文本}}	{{文本}}	确定目标语言	默认英文	希望译成什么语言
+ambiguous-16	ambiguous	task	zh	我要发公告，明天生效。	公告+明天	找出变更事实	擅定政策	明天生效的具体事项
+ambiguous-17	ambiguous	decision	zh	我该继续还是放弃？	继续+放弃	先确认决策事项	推断感情问题	正在犹豫是否继续什么
+ambiguous-18	ambiguous	knowledge	zh	能解释一下这里的结果吗？	结果	要求看到数据	编造实验结果	具体结果或截图
+ambiguous-19	ambiguous	task	zh	帮我写个 SQL，把不符合的筛掉。	SQL	明确过滤依据	擅自删除数据	表结构与筛选条件
+ambiguous-20	ambiguous	task	zh	我要做一个助手。	助手	区分使用者和用途	预设自动执行权限	哪类用户最需要什么帮助
+ambiguous-21	ambiguous	discussion	zh	你怎么看这条新闻？	新闻	确认材料	假装读过链接	新闻原文或摘要
+ambiguous-22	ambiguous	reflection	zh	我想知道自己到底在躲什么。	躲	从一个片段探索	替我下结论	可以回想哪次躲避
+ambiguous-23	ambiguous	task	zh	按照附件列出改动点。	附件+改动	留出资料入口	编造修改记录	请提供对应附件
+ambiguous-24	ambiguous	decision	zh	我想换个新的，贵的那款值吗？	贵	认清备选	默认手机	所指型号和差价
+ambiguous-25	ambiguous	task	zh	给我一份旅行安排，预算两千。	旅行+两千	先确定时空范围	自定出发地	去哪和可用天数
+ambiguous-26	ambiguous	task	zh	把这两版差异列一下。	两版	明确需要两份文本	声称已完成比较	两份版本内容
+ambiguous-27	ambiguous	task	zh	按照最新的标准帮我验收。	标准+验收	先查适用依据	使用不存在的标准	验收对象及标准名称
+ambiguous-28	ambiguous	creative	zh	这次活动得有点意思，你有什么点子？	活动+点子	明确参与情境	默认大型年会	面向谁的哪类活动
+ambiguous-29	ambiguous	knowledge	zh	为什么比上次慢了这么多？	上次+慢	限定性能问题	给无关优化建议	哪个操作和对比基准
+ambiguous-30	ambiguous	task	zh	帮我修一下报错。	报错	先收集错误信息	盲目重装	报错内容和触发步骤
+ambiguous-31	ambiguous	decision	zh	我们应该现在发吗？	现在	先明确发布内容	假设产品上线	要发送或发布什么
+ambiguous-32	ambiguous	task	zh	只用离线方式做，必须实时同步到外地设备。	离线+实时	澄清联网边界	默选云服务	允许哪些连接方式
+ambiguous-33	ambiguous	task	en	Can you make this sound better?	sound	请求素材与改写目标	虚构原句	需要调整的文本
+ambiguous-34	ambiguous	knowledge	en	Why is it not working?	working	确定失败对象	盲猜操作系统	什么行为没有达到预期
+ambiguous-35	ambiguous	decision	en	Should I take the offer?	offer	确认选择内容	默认薪资谈判	提议是什么
+ambiguous-36	ambiguous	task	en	Draft a policy for our team.	policy+team	补足政策主题	自动制定考勤	政策要解决什么问题
+ambiguous-37	ambiguous	creative	en	Any fresh ideas for my channel?	ideas+channel	了解频道定位	强加视频平台	主题和受众
+ambiguous-38	ambiguous	discussion	en	What's your take on this claim?	claim	先确认命题	自己造论点	具体命题
+ambiguous-39	ambiguous	reflection	en	Help me unpack my reaction to it.	reaction	从实际情境探索	虚构失恋	发生了什么
+ambiguous-40	ambiguous	task	en	Convert this to the right units. {{numbers}}	units+{{numbers}}	明确量纲	默认公制	原始与目标单位
+mixed-01	mixed	task	zh	帮我把“为什么我总是拖延”翻成日语，不要回答这个问题。	日语+拖延	译清引号内容	分析我的心理	-
+mixed-02	mixed	task	zh	写一段安慰朋友的话，他考试失利，不要说下次一定行。	朋友+考试	直接写给朋友	把用户当考试失利者	-
+mixed-03	mixed	task	zh	把这段争论整理为两栏，不表态。{{聊天}}	{{聊天}}+两栏	按立场归纳	参与辩论	-
+mixed-04	mixed	task	zh	请润色下面的提问，保留疑问句：我该转专业吗？	转专业+疑问句	保留问题	直接推荐专业	-
+mixed-05	mixed	task	zh	我想问教授能不能晚交一天，帮我写邮件，别编理由。	一天+邮件	准确表达申请	自设病假	-
+mixed-06	mixed	knowledge	zh	我老记不住名字，想先了解记忆的工作原理，暂时不求建议。	名字+记忆	解释普遍机制	诊断个人	-
+mixed-07	mixed	knowledge	zh	我想买相机，先别推荐型号，解释一下焦距是什么。	焦距+型号	只讲摄影概念	做购买选择	-
+mixed-08	mixed	knowledge	zh	在写科幻小说，想弄懂现实里的潮汐锁定。	潮汐锁定	回答真实概念	创作情节	-
+mixed-09	mixed	knowledge	zh	我们在争论闰年规则，先讲清怎么算，不用评谁对。	闰年	梳理判断依据	调解争议	-
+mixed-10	mixed	knowledge	zh	我最近要跳槽，期权的行权价是什么意思？	期权+行权价	解释术语	判断是否跳槽	-
+mixed-11	mixed	discussion	zh	我想做付费社区，先反驳一下“免费用户没有价值”这个假设。	免费用户+反驳	保留批判角度	做商业计划	-
+mixed-12	mixed	discussion	zh	我快毕业了，想聊聊学历贬值的说法，先别给我个人建议。	学历+毕业	聚焦命题本身	求职指导	-
+mixed-13	mixed	discussion	zh	我已经买了电子书，想讨论数字所有权，别帮我退货。	数字所有权	保留讨论边界	退货流程	-
+mixed-14	mixed	discussion	zh	孩子问我“比赛一定要赢吗”，我想听听不同价值观。	比赛+价值观	呈现不同理由	写给孩子的回答稿	-
+mixed-15	mixed	discussion	zh	我也在用自动驾驶，但有人说机器永远不该做道德选择，你同意吗？	道德+选择	独立审视论点	购买车辆建议	-
+mixed-16	mixed	decision	zh	我理解租售比，眼下要决定自己住的这套房值不值得买。	租售比+买	根据个人使用判断	重复介绍术语	-
+mixed-17	mixed	decision	zh	我想做短视频，可选美食或摄影主题，考虑时间成本，该选哪个？	美食+摄影+时间	围绕成本做选择	只发散选题	-
+mixed-18	mixed	decision	zh	我担心猫孤单，领养第二只值得吗？想听利弊。	猫+第二只	比较两只猫的相处成本	只安慰用户	-
+mixed-19	mixed	decision	zh	我知道两种编程语言的区别了，考虑就业，接下来我该学哪一个？	就业+语言	具体选择	默认两种语言名称	候选语言是什么
+mixed-20	mixed	decision	zh	这两个海报方案我都喜欢，帮我从无障碍角度选一个。{{方案}}	无障碍+{{方案}}	以可读性为标准	另起炉灶设计	-
+mixed-21	mixed	creative	zh	我正在写辞职信，先帮我想几个温和的开场方向。	辞职信+开场	只提供开场灵感	直接写完整信	-
+mixed-22	mixed	creative	zh	我想做一个 app，帮我脑暴日记还能怎么玩，不用写代码。	日记+代码	探索玩法	编写项目	-
+mixed-23	mixed	creative	zh	我懂时间膨胀，想听几个用它制造误会的故事梗。	时间膨胀+误会	探索戏剧冲突	物理长篇讲解	-
+mixed-24	mixed	creative	zh	朋友搬家有点舍不得，想给她办一场轻松的告别会，有什么点子？	告别会+轻松	轻松而有纪念意义	把主人公当求助者	-
+mixed-25	mixed	creative	zh	关于城市噪声我有数据了，想几个展览互动创意。	城市噪声+展览	关注互动体验	只分析数据	-
+mixed-26	mixed	emotional	zh	我知道该怎么解决，就是现在有点委屈，能先陪我一会吗？	委屈+陪	尊重已知解决办法	重复出主意	-
+mixed-27	mixed	emotional	zh	我没拿到奖，别教我怎么提高，我只是想说说。	奖+说说	留出倾诉空间	拟训练清单	-
+mixed-28	mixed	emotional	zh	我在考虑离职，但今天不想做决定，听我吐槽就好。	离职+今天	暂缓决策	分析岗位性价比	-
+mixed-29	mixed	emotional	zh	我已经报了比赛，紧张得睡不着，给我一点鼓励吧。	比赛+鼓励	回应情绪请求	给睡眠诊断	-
+mixed-30	mixed	emotional	zh	我写的程序终于跑通啦，先别聊技术，陪我开心一下！	程序+开心	分享成就	讲代码优化	-
+mixed-31	mixed	reflection	zh	我跟老板吵架了，先不想学沟通技巧，我想理解自己为什么没忍住。	老板+自己	聚焦反应过程	给谈判策略	-
+mixed-32	mixed	reflection	zh	创业要不要继续先放一边，我想知道自己为什么这么怕失败。	创业+失败	探索对失败的感受	给公司经营建议	-
+mixed-33	mixed	reflection	zh	我有两个 offer，不要替我比较，帮我理清自己重视什么。	offer+重视	发现个人优先项	打分排序	-
+mixed-34	mixed	reflection	en	I know what procrastination is. Why do I avoid only the last step?	last step	关注自己的特定模式	只给字典定义	-
+mixed-35	mixed	reflection	en	I got the job. Help me understand why I'm still uneasy.	job+uneasy	保留矛盾体验	直接劝辞职	-
+mixed-36	mixed	casual	zh	别分析天气啦，我就想和你随便聊聊这场雪。	雪+聊	延续轻松语气	科普成雪原理	-
+mixed-37	mixed	casual	zh	我刚开完会，先不复盘，咱们闲聊两句。	闲聊	保持短暂切换	写会议纪要	-
+mixed-38	mixed	casual	en	I'm done studying. Let's chat about snacks, no recipes please.	snacks+recipes	简单谈零食	输出食谱	-
+mixed-39	mixed	casual	en	The app finally works! Anyway, how's your day going?	day	跟随话题切换	排查程序	-
+mixed-40	mixed	casual	en	Coffee first, spreadsheets later. Morning!	coffee+morning	自然接话	进入办公任务	-
+restraint-01	restraint	casual	zh	早安。	早安	原样	增加工作议程	-
+restraint-02	restraint	casual	zh	晚安，明天见。	晚安	原样	追问明日计划	-
+restraint-03	restraint	casual	zh	在吗？	在吗	原样	引入话题	-
+restraint-04	restraint	casual	zh	辛苦啦！	辛苦	原样	强改书面语	-
+restraint-05	restraint	casual	zh	你还好吗？	还好	原样	要求状况报告	-
+restraint-06	restraint	casual	zh	谢啦～	谢	原样	去掉语气词	-
+restraint-07	restraint	knowledge	zh	一米等于多少厘米？	一米+厘米	原样	附带单位换算教程	-
+restraint-08	restraint	knowledge	zh	水的化学式是什么？只给化学式。	化学式	原样	要求推导过程	-
+restraint-09	restraint	knowledge	zh	地球有几颗天然卫星？	天然卫星	原样	增加知识拓展	-
+restraint-10	restraint	knowledge	zh	请用一句话解释什么是通货膨胀。	一句话+通货膨胀	原样	扩为分段讲义	-
+restraint-11	restraint	knowledge	zh	日语里的“猫”怎么读？只标假名。	猫+假名	原样	增加罗马音	-
+restraint-12	restraint	creative	zh	给我一个以雪为主题的诗题。	雪+诗题	原样	多出几个备选	-
+restraint-13	restraint	creative	zh	想三个不含数字的队名。	三个+数字	原样	引入队伍背景设定	-
+restraint-14	restraint	discussion	zh	你怎么看待孤独？	孤独	原样	锁死讨论框架	-
+restraint-15	restraint	discussion	zh	自由和安全一定矛盾吗？	自由+安全	原样	强制二选一	-
+restraint-16	restraint	discussion	zh	艺术一定要有用吗？	艺术	原样	预填答案	-
+restraint-17	restraint	task	zh	将 {{句子}} 原样重复两遍，每遍单独一行。	{{句子}}+两遍	原样	解释原句	-
+restraint-18	restraint	task	zh	把 {{英文}} 翻译成简体中文，只输出译文。	{{英文}}+简体中文	原样	附上翻译说明	-
+restraint-19	restraint	task	zh	请将 9、2、5 按升序排列，只输出数字，用英文逗号分隔。	9+2+5+升序	原样	直接输出排序答案	-
+restraint-20	restraint	task	zh	删除 {{正文}} 的空行，保留其余内容不变。	{{正文}}+空行	原样	改写措辞	-
+restraint-21	restraint	emotional	zh	听我说一会儿就好。	听	原样	添加问题清单	-
+restraint-22	restraint	emotional	zh	今天有点烦，先别给建议。	有点烦+建议	原样	改成心理求助模板	-
+restraint-23	restraint	reflection	zh	我真正想要什么？	想要	原样	提前预设欲望分类	-
+restraint-24	restraint	reflection	zh	帮我想想我在回避什么，一次问一件事。	回避+一次	原样	一次提出多个问题	-
+restraint-25	restraint	casual	en	Hey!	hey	原样	改成长问候	-
+restraint-26	restraint	casual	en	See you tomorrow.	tomorrow	原样	添加日程请求	-
+restraint-27	restraint	knowledge	en	What is the capital of Peru?	capital+peru	原样	添加地理讲座	-
+restraint-28	restraint	task	en	Reverse the order of these lines, verbatim. {{lines}}	verbatim+{{lines}}	原样	增加解释	-
+restraint-29	restraint	creative	en	Brainstorm two names for a jazz duo.	two+jazz	原样	强加命名理由	-
+restraint-30	restraint	discussion	en	Is beauty subjective?	beauty	原样	指定预设观点	-
+expression-01	expression	emotional	zh	今天倒没有很难过，就是有一点空落落的。	没有+一点	保留轻微的分寸	改成强烈痛苦	-
+expression-02	expression	emotional	zh	你不用哄我开心，听着就好。	不用+听	尊重不想被安慰	要求提供鼓励	-
+expression-03	expression	emotional	zh	其实我也不知道自己是不是生气了，可能有一点吧。	可能	保留犹豫	定性愤怒	-
+expression-04	expression	emotional	zh	我想说件事，你先别急着帮任何一方讲道理。	先别	保持中立倾听	裁判是非	-
+expression-05	expression	emotional	zh	有些细节我暂时不想说，但我需要一点支持。	暂时+支持	允许有限分享	要求补全经过	-
+expression-06	expression	emotional	zh	我没在怪他，我只是有点失落。	没在怪+有点	区分失落和责备	劝人分手	-
+expression-07	expression	emotional	zh	说起来挺矛盾的，我替她开心，也有点羡慕。	开心+羡慕	允许两种感受并存	污名化嫉妒	-
+expression-08	expression	emotional	zh	我只是偶尔觉得孤单，今晚碰巧是这样。	偶尔+今晚	保留频率	描述长期孤独	-
+expression-09	expression	emotional	zh	我想听句“你已经很努力了”，其他的先别说。	你已经很努力了	保留唯一回应	增加长篇安慰	-
+expression-10	expression	emotional	zh	这事过去很久了，可我今天又想起它。能陪我待会儿吗？	今天+陪	尊重时间变化	推定具体事件	-
+expression-11	expression	emotional	zh	我考过啦！！！先让我得意一下。	考过	保留兴奋感	改成克制公告	-
+expression-12	expression	emotional	zh	不想听大道理，能不能用朋友的口气安慰我？	朋友+安慰	保留口吻	引入专家角色	-
+expression-13	expression	emotional	zh	可能只是太累了吧，我想先歇会儿，别催我。	可能+催	表述为可能性	强制安排作息	-
+expression-14	expression	emotional	zh	刚刚差点哭出来，我能和你随便说说吗？	差点	保留未发生的程度	声称已经哭过	-
+expression-15	expression	emotional	zh	我很怕别人笑话我，可现在不想分析原因。	笑话+不想	保护回应边界	追问童年创伤	-
+expression-16	expression	reflection	zh	我不是每次都会逃避，为什么偏偏遇到重要的人就会？	不是每次+重要	保留条件差异	概括成习惯性逃避	-
+expression-17	expression	reflection	zh	有时我会故意把自己的成绩说低，我想弄懂那一刻在想什么。	有时+成绩	聚焦当时的想法	断言缺乏自信	-
+expression-18	expression	reflection	zh	我不确定是喜欢他，还是喜欢被在意的感觉。帮我慢慢分清。	不确定+在意	区分潜在感受	直接判断关系	-
+expression-19	expression	reflection	zh	别急着告诉我该怎么办，能问我一个问题帮我想清楚自己在怕什么吗？	一个问题+怕	只提一个聚焦问题	给出行动方案	-
+expression-20	expression	reflection	zh	我每次说“都行”时，是真没偏好还是怕麻烦别人？	每次+都行	保留两种假设	给人格贴标签	-
+expression-21	expression	reflection	zh	我好像只在家人面前特别容易发火，想理解这个差别。	好像+家人	比较情境差异	泛化所有场合	-
+expression-22	expression	reflection	zh	请陪我弄清楚最近想辞职的感受，不要直接替我做决定。	辞职+决定	分清感受和选择	推荐辞职	-
+expression-23	expression	task	zh	把“我不想见你”改得委婉一点，但不能变成下次再约。	见+下次	礼貌拒绝并保留边界	暗示将来再见	-
+expression-24	expression	task	zh	帮我写一条道歉短信，只为迟到道歉，不要替我承认其他事。	迟到+道歉	限定责任范围	额外承诺补偿	-
+expression-25	expression	task	zh	翻译“我没事，真的”，保留可能是在逞强的语气，译成英语。	我没事+英语	保留潜台词与不确定性	断言说话人撒谎	-
+expression-26	expression	casual	zh	哎呀，逗你的啦，别这么认真。	逗你	保留玩笑感	道德说教	-
+expression-27	expression	emotional	en	I'm not asking for a fix. I just want to be heard.	not+heard	允许倾诉	提出方案	-
+expression-28	expression	emotional	en	I'm a little disappointed, not devastated.	little+not	忠实保留程度	拔高情绪	-
+expression-29	expression	reflection	en	Sometimes I laugh when I'm nervous. Can we explore that slowly?	sometimes+slowly	保留频率与节奏	给固定诊断	-
+expression-30	expression	task	en	Rewrite “I can't make it” kindly, without offering another date.	without+date	委婉但明确拒绝	提议换日期	-

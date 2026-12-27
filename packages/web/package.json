@@ -1,6 +1,6 @@
 {
   "name": "@promptree/web",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
     "@promptree/core": "workspace:*",
     "lucide-vue-next": "^0.475.0",
     "marked": "^15.0.7",
+    "pdfjs-dist": "4.10.38",
     "vue": "^3.5.13"
   },
   "devDependencies": {

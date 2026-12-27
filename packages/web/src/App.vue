@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import PersonalContext from './components/PersonalContext.vue';
+import QuickPolish from './components/QuickPolish.vue';
 import TopBar from './components/TopBar.vue';
 import HistoryDrawer from './components/HistoryDrawer.vue';
 import TreeCanvas from './components/TreeCanvas.vue';
@@ -42,7 +44,16 @@ async function optimizeOriginal(){
   output.value?.optimizeOriginal();
 }
 
+function fromSelection(text:string){
+  if(!text.trim())return;
+  const draft=createSession();
+  draft.rawInput=text;
+  draft.title=text.trim().slice(0,30);
+  settingsOpen.value=false;
+  workspaceOpen.value=false;
+}
 function handleGlobalKeydown(e: KeyboardEvent) {
+  if(document.querySelector('dialog[open]')) return;
   if (e.key === 'Escape') {
     settingsOpen.value = false;
     workspaceOpen.value = false;
@@ -66,6 +77,7 @@ onUnmounted(() => {
     <TopBar
       :sidebar-open="sidebarOpen"
       @create="createSession()"
+      @preview="handleGeneratePrompt"
       @toggle-sidebar="sidebarOpen = !sidebarOpen"
       @open-settings="openSettings"
       @open-workspace="workspaceOpen = true"
@@ -77,6 +89,8 @@ onUnmounted(() => {
       <main class="flex-1 min-w-0 min-h-0 flex overflow-hidden">
         <div class="flex-1 min-w-0 min-h-0 relative">
           <TreeCanvas
+            :preview-open="promptDrawerOpen"
+            :focus-map="() => output?.close() ?? true"
             @inspect-node="handleInspectNode"
 
             @open-workspace="workspaceOpen = true"
@@ -98,6 +112,8 @@ onUnmounted(() => {
       </main>
     </div>
 
+    <PersonalContext/>
+    <QuickPolish @open-map="fromSelection" @need-api="openSettings('api')"/>
     <WorkspaceModal :open="workspaceOpen" @close="workspaceOpen = false" />
     <SettingsModal
       :open="settingsOpen"

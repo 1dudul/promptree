@@ -194,3 +194,11 @@ test('project summaries stay out of the final prompt unless rewritten as require
   s.tree[0].children[0].prompt = 'Keep the selected font.';
   assert.equal(previewPrompt(s), 'Keep the selected font.');
 });
+
+test('multiline revisions keep punctuation and escapes and still require valid feedback', () => {
+  const candidate = 'Explain {{topic}}.\nInclude "x,]" and \\n.\n\tEnd.';
+  const response = JSON.stringify({...valid,candidate}).replace('}.\\nInclude','}.\nInclude').replace('.\\n\\tEnd','.\n\tEnd');
+  assert.throws(() => JSON.parse(response));
+  assert.equal(parseOptimization(response,input,'test').after?.text,candidate);
+  assert.throws(()=>parseOptimization(response.replaceAll('["Specify format."]','[]'),input,'test'),/Missing feedback/);
+});

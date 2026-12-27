@@ -3,6 +3,14 @@ import { contextBridge, ipcRenderer } from 'electron';
 const bridge = {
   isElectron: true,
   platform: process.platform,
+  quickEnable: (enabled: boolean) => ipcRenderer.invoke('pm:quick-enable', enabled),
+  quickDismiss: (id: number) => ipcRenderer.invoke('pm:quick-dismiss', id),
+  quickReplace: (id: number, text: string) => ipcRenderer.invoke('pm:quick-replace', id, text),
+  onQuickShow: (cb: (payload: unknown) => void) => {
+    const fn = (_: Electron.IpcRendererEvent, payload: unknown) => cb(payload);
+    ipcRenderer.on('pm:quick-show', fn);
+    return () => ipcRenderer.removeListener('pm:quick-show', fn);
+  },
   watchProject: (root: string) => ipcRenderer.invoke('pm:project-watch', root),
   forgetProject: () => ipcRenderer.invoke('pm:project-forget'),
   onProjectChange: (cb: (root: string) => void) => {
@@ -10,6 +18,8 @@ const bridge = {
     ipcRenderer.on('pm:project-change', fn);
     return () => ipcRenderer.removeListener('pm:project-change', fn);
   },
+  loadLocalSkills: () => ipcRenderer.invoke('pm:load-skills'),
+  saveCustomSkill: (input: unknown) => ipcRenderer.invoke('pm:save-skill', input),
   pickWorkspace: () => ipcRenderer.invoke('pm:pick-workspace'),
   rescanWorkspace: (rootPath: string) =>
     ipcRenderer.invoke('pm:rescan-workspace', rootPath),

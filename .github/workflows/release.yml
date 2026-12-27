@@ -43,6 +43,12 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build && pnpm test && pnpm typecheck
         shell: bash
+      - name: Verify desktop workflows with local API fixtures
+        if: runner.os == 'Linux'
+        run: xvfb-run -a pnpm test:desktop
+      - name: Verify quick polish and simulated Windows text selection
+        if: runner.os == 'Windows'
+        run: pnpm test:quick
       - name: Package desktop
         shell: bash
         run: |
@@ -65,6 +71,10 @@ jobs:
           if ($proc.ExitCode -ne 0) { throw 'Installation failed' }
           node packages/desktop/scripts/smoke.mjs "$dest/promptree.exe" x64
           if ($LASTEXITCODE -ne 0) { throw 'Installed app failed' }
+          node packages/desktop/scripts/languages.mjs "$dest/promptree.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Bilingual prompt test failed' }
+          node packages/desktop/scripts/discovery.mjs "$dest/promptree.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Clarification test failed' }
           $portable = Get-Item packages/desktop/release/*-portable.exe
           node packages/desktop/scripts/smoke.mjs $portable.FullName x64
       - name: Launch native macOS app from mounted DMG and extracted ZIP

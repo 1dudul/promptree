@@ -1,3 +1,5 @@
+import { loadLocalSkills, saveCustomSkill } from './skills';
+import { installQuickPolish } from './quick-polish';
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -89,6 +91,7 @@ function createMainWindow() {
     },
   });
 
+  installQuickPolish(win);
   win.once('ready-to-show', () => {
     win.show();
   });
@@ -122,6 +125,8 @@ function createMainWindow() {
 }
 
 function registerIpcHandlers() {
+  ipcMain.handle('pm:load-skills', () => loadLocalSkills());
+  ipcMain.handle('pm:save-skill', (_, input) => saveCustomSkill(input));
   ipcMain.handle('pm:pick-workspace', async () => {
     const result = await dialog.showOpenDialog({
       title: '选择要挂载的本地项目目录',

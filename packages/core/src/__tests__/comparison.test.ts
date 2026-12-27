@@ -7,6 +7,8 @@ test('suggestions use the original template and only supported limits', () => {
     { maxChars: 300, paragraphs: 3, json: false });
   assert.deepEqual(suggestTrialRules('Write in 2 paragraphs, at most 160 characters.'),
     { maxChars: 160, paragraphs: 2, json: false });
+  assert.equal(suggestTrialRules('写一句 40 字内的简介').maxChars,40);
+  assert.equal(suggestTrialRules('Use 80 characters or fewer').maxChars,80);
   assert.equal(suggestTrialRules('只输出 JSON').json, true);
   assert.equal(suggestTrialRules('分析 JSON，至少 3 字').maxChars, undefined);
   assert.equal(suggestTrialRules('解释 JSON 的意义').json, false);
@@ -27,5 +29,7 @@ test('section trials change only the requested occurrence and never modify a ses
   assert.deepEqual(trialTemplates(s, 'A', 'B', tree[1].id), {a:'A\n\nA', b:'A\n\nB', combined:true});
   assert.equal(tree[1].prompt, 'A');
   assert.deepEqual(trialTemplates(s, 'X', 'Y'), {a:'X', b:'Y', combined:false});
+  assert.deepEqual(trialTemplates({...s,scenario:'idea',intent:'discussion',rawInput:'initial',relations:[]},'A','B',tree[1].id),
+    {a:'A\n\nA',b:'A\n\nB',combined:true});
   assert.deepEqual(trialTemplates({...s, scenario:'project'}, 'A', 'B', tree[1].id), {a:'A', b:'B', combined:false});
 });

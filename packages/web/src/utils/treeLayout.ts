@@ -96,7 +96,7 @@ function buildMeasureTree(
 ): MeasureNode {
   const { width, height } = getNodeSize(depth, Boolean(node.prompt || node.note));
   const visibleChildren =
-    node.expanded && node.children.length > 0
+    !node.pendingIdea && node.expanded && node.children.length > 0
       ? node.children.map((c) => buildMeasureTree(c, depth + 1, branchIndex))
       : [];
 
@@ -117,7 +117,7 @@ function buildMeasureTree(
     prompt: node.prompt ?? '',
     checked: node.checked,
     expanded: node.expanded,
-    hasChildren: node.children.length > 0,
+    hasChildren: !node.pendingIdea && node.children.length > 0,
     childCount: node.children.length,
     width,
     height,

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import QuickPolish from './QuickPolish.vue';
+import {managing,memory} from '@/composables/useMemory';
 import { computed, ref, watch } from 'vue';
 import {
   CheckCircle2,
@@ -493,6 +495,13 @@ async function handleImportFile(e: Event) {
 
           <!-- TAB 3: General & Data -->
           <template v-else>
+            <QuickPolish preferences/>
+            <button data-testid="context-settings" class="flex w-full items-center gap-2 text-left rounded-lg border border-[var(--border-hairline)] p-3 text-xs hover:border-[var(--border-strong)]" @click="managing=true">
+              <span class="flex-1"><strong>{{locale==='zh'?'我的背景':'Personal context'}}</strong>
+                <span class="block mt-1 text-[var(--text-secondary)]">{{locale==='zh'?'管理本机保存的背景、偏好和项目信息':'Manage local background, preferences and project notes'}}</span>
+              </span>
+              {{locale==='zh'?'管理':'Manage'}} · {{memory.length}}
+            </button>
             <label
               class="flex items-center justify-between gap-4 p-3 rounded-lg border border-[var(--border-hairline)] cursor-pointer"
             >

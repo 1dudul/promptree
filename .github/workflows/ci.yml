@@ -34,4 +34,7 @@ jobs:
         run: pnpm typecheck
 
       - name: Exercise the three prompt workflows against a loopback API
-        run: xvfb-run -a pnpm test:desktop
+        run: |
+          xvfb-run -a pnpm test:desktop
+          xvfb-run -a pnpm test:discovery
+          xvfb-run -a pnpm test:languages

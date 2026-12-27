@@ -11,15 +11,15 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     note: '极低成本、中文理解优秀，非常适合作为多轮澄清交互层。',
     defaultModels: [
       {
-        id: 'deepseek-chat',
-        label: 'DeepSeek V3 (deepseek-chat)',
+        id: 'deepseek-flash',
+        label: 'DeepSeek Flash (deepseek-flash)',
         tier: 'cheap',
         inputPricePer1M: 0.27,
         outputPricePer1M: 1.1,
       },
       {
-        id: 'deepseek-reasoner',
-        label: 'DeepSeek R1 (deepseek-reasoner)',
+        id: 'deepseek-v4-pro',
+        label: 'DeepSeek V4 Pro (deepseek-v4-pro)',
         tier: 'cheap',
         inputPricePer1M: 0.55,
         outputPricePer1M: 2.19,
@@ -221,13 +221,24 @@ export function getProviderPreset(id: ProviderId): ProviderPreset {
   return PROVIDER_PRESETS.find((p) => p.id === id) ?? PROVIDER_PRESETS[0];
 }
 
+export function officialDeepSeek(config: Pick<ModelConfig,'protocol'|'baseUrl'>) {
+  return config.protocol === 'openai' && /^https:\/\/api\.deepseek\.com(?:\/v1)?\/?$/i.test(config.baseUrl.trim());
+}
+export function compatibleModel(config: ModelConfig) {
+  if (officialDeepSeek(config)) {
+    if (config.model.trim() === 'deepseek-chat') return 'deepseek-flash';
+    if (config.model.trim() === 'deepseek-reasoner') return 'deepseek-v4-pro';
+  }
+  return config.model.trim();
+}
+
 export function createDefaultCheapModel(): ModelConfig {
   return {
     providerId: 'deepseek',
     protocol: 'openai',
     baseUrl: 'https://api.deepseek.com/v1',
     apiKey: '',
-    model: 'deepseek-chat',
+    model: 'deepseek-flash',
     temperature: 0.3,
     maxTokens: 16384,
     inputPricePer1M: 0.27,

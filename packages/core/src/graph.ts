@@ -20,16 +20,20 @@ export function nodePath(tree: FeatureNode[], id: string): FeatureNode[] {
 }
 
 export function protectedPath(tree: FeatureNode[], id: string): boolean {
-  return nodePath(tree, id).some(n => (n.decision ?? 'auto') !== 'auto');
+  return nodePath(tree, id).some(n => (n.decision ?? 'auto') !== 'auto' || (n.id !== id && !!n.pendingIdea));
+}
+
+export function ideaKey(text: string) {
+  return text.toLowerCase().normalize('NFKC').replace(/[\p{P}\s]/gu, '');
 }
 
 
 /** A protected branch is never implicitly changed by bulk selection. */
 export function setChecked(tree: FeatureNode[], id: string, checked: boolean): boolean {
   const path = nodePath(tree, id);
-  if (!path.length || protectedPath(tree, id)) return false;
+  if (!path.length || path.some(n=>n.pendingIdea) || protectedPath(tree, id)) return false;
   function setBranch(n: FeatureNode) {
-    if (n.decision && n.decision !== 'auto') return;
+    if (n.pendingIdea || (n.decision && n.decision !== 'auto')) return;
     n.children.forEach(setBranch);
     n.checked = checked || n.children.some(c => c.checked);
   }
@@ -90,25 +94,32 @@ export function impactOf(tree: FeatureNode[], relations: NodeRelation[], id: str
 }
 
 /** Reconcile a complete model response without trusting the model to echo decisions or progress. */
-export function reconcileTree(tree: FeatureNode[], relations: NodeRelation[], result: TreeDecomposeResult): TreeDecomposeResult {
+export function reconcileTree(tree: FeatureNode[], relations: NodeRelation[], result: TreeDecomposeResult, dismissedIdeas: string[] = []): TreeDecomposeResult {
   const old = allNodes(tree);
+  const dismissed = new Set(dismissedIdeas.map(ideaKey).filter(Boolean));
+  const confirmed = (n:FeatureNode) => n.confirmedIdea || n.clarification?.status === 'answered';
   const reserved = new Set<string>();
   const guarded = (n: FeatureNode) => (n.decision ?? 'auto') !== 'auto';
   for (const n of old.filter(guarded)) for (const c of allNodes([n])) reserved.add(c.id);
   const key = (s: string) => s.trim().toLowerCase();
   const protectedNames = new Set(old.filter(n => reserved.has(n.id)).map(n => key(n.label)));
+  const confirmedNames = new Set(old.filter(confirmed).map(n => key(n.label)));
   const remap = new Map<string,string>();
   const used = new Set<string>();
   function merge(before: FeatureNode[], incoming: FeatureNode[]): FeatureNode[] {
     const out: FeatureNode[] = [];
     for (const n of incoming) {
       const prev = before.find(p => p.id === n.id) ?? before.find(p => key(p.label) === key(n.label));
+      // Stable user choices keep their place when the model moves a branch.
+      if (!prev && confirmedNames.has(key(n.label))) continue;
+      if (!prev && (dismissed.has(ideaKey(n.label)) || dismissed.has(ideaKey(n.idea ?? n.prompt)))) continue;
       const id = prev?.id ?? n.id;
       if (used.has(id)) continue;
       if (prev && reserved.has(prev.id) && !guarded(prev)) continue;
       if (!prev && (protectedNames.has(key(n.label)) || old.some(p => p.id === id))) continue;
       remap.set(n.id,id);
-      if (prev && guarded(prev)) {
+      if (prev && (guarded(prev) || prev.pendingIdea === 'suggestion' ||
+          (prev.pendingIdea === 'question' && !n.pendingIdea && !n.evidence))) {
         out.push(prev);
         used.add(id);
         continue;
@@ -118,9 +129,20 @@ export function reconcileTree(tree: FeatureNode[], relations: NodeRelation[], re
       const children = merge(prev?.children ?? [], n.children);
       const node: FeatureNode = {...prev, ...n, id, children, criteria: prev?.criteria ?? n.criteria,
         checked: n.checked || children.some(c => c.checked)};
-      if (prev?.clarification?.status === 'answered') {
+      if (!n.pendingIdea) delete node.pendingIdea;
+      if (prev && (prev.idea || n.idea)) {
+        node.originalIdea = prev.originalIdea ?? prev.idea ?? prev.prompt;
+        node.idea = n.idea || (n.prompt === prev.prompt ? prev.idea : n.prompt);
+      }
+      if (prev && confirmed(prev)) {
+        delete node.pendingIdea;
         node.clarification = prev.clarification;
+        node.criteria = prev.criteria;
+        node.evidence = prev.evidence;
+        node.label = prev.label;
+        node.checked = prev.checked || children.some(c => c.checked);
         node.prompt = prev.prompt;
+        node.idea = prev.idea;
       }
       if (prev && (prev.prompt !== n.prompt || prev.label !== n.label)) {
         node.originalPrompt ??= prev.prompt;
@@ -128,7 +150,7 @@ export function reconcileTree(tree: FeatureNode[], relations: NodeRelation[], re
       out.push(node);
     }
     for (const n of before) {
-      if (!used.has(n.id) && allNodes([n]).some(c => reserved.has(c.id))) {
+      if (!used.has(n.id) && allNodes([n]).some(c => reserved.has(c.id) || confirmed(c))) {
         out.push(n);
         for (const c of allNodes([n])) used.add(c.id);
       }
@@ -137,6 +159,7 @@ export function reconcileTree(tree: FeatureNode[], relations: NodeRelation[], re
   }
   if (!result.nodes.length) return result;
   const nodes = merge(tree, result.nodes);
+  if (!nodes.length && tree.length) return {...result,nodes:tree,relations};
   const ids = new Set(allNodes(nodes).map(n => n.id));
   const links = new Map<string,NodeRelation>();
   const add = (r: NodeRelation) => {
@@ -148,5 +171,5 @@ export function reconcileTree(tree: FeatureNode[], relations: NodeRelation[], re
     if (!reserved.has(fromId) && !reserved.has(toId)) add({...r,fromId,toId});
   }
   for (const r of relations) add(r);
-  return { nodes, relations: [...links.values()], thinking: result.thinking };
+  return { ...result, nodes, relations: [...links.values()] };
 }
