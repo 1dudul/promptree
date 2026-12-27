@@ -6,7 +6,7 @@ description: 情感交流 · 保护语气和边界，区分倾诉、鼓励与自
 
 ## 拆解
 
-一句情绪可以独立成立。分清第一次想听到什么、整段对话要遵守什么。没有证据时，别推断内心原因或给出心理诊断。
+一句情绪可以独立成立。把发生的事、感受和希望的回应放在一起，不强制拆开。只有本人明确提出阶段变化时，才分清现在想听到什么、何时转入下一步。没有证据时别推断动机或给心理诊断。
 
 ## 节点
 
@@ -14,9 +14,43 @@ description: 情感交流 · 保护语气和边界，区分倾诉、鼓励与自
 
 ## 成稿
 
-读一遍，确认本人此刻愿意这样说。能自然回应时保留原话。明确要办法就留住请求，想自己梳理就按原节奏提问，不把倾诉写成共情指南。
+读一遍，确认本人此刻愿意这样说。倾诉、分享或只想有人陪伴，能自然回应时就留原话。明确要办法则保留请求和时机。想自己梳理时，可以聚焦做决定或产生感受的那个瞬间，保留对动机的疑问。要求一次一问就留出等我回答的停顿，不附带问卷。
 
 ## 案例
+
+### map compose
+先听|听我|想说说|说完|说一会|先陪我|先聊|说出来|first listen|listen first|hear me out|let me vent&然后|之后|再帮我|再想|再给我|等我|后来|说完再|then|afterward|after i|once i
+
+#### zh
+- 原话 · 刚和室友拌了几句，先听我说完，等我说完再帮我想想怎么开口。
+- 无效优化 · 帮我立刻拟一份道歉信，分析我怎么又和人吵架了。
+- 优秀改写 · 刚和室友拌了几句。你先听我说完，等我说完再陪我想想怎么开口。
+- 为什么 · 想先被听见也想听办法，保留时序和由谁决定何时继续。
+- 例外 · 若只想倾诉就停在那里，不增加后续求助。
+
+#### en
+- Original · Can I vent about today’s meeting? Hear me out, then help me work out what to say tomorrow.
+- Weak edit · Give me a conflict resolution plan now.
+- Better prompt · Let me vent about today’s meeting first. Once I’m done, help me work out what to say tomorrow.
+- Why · The speaker asks for help after having the floor, without assuming what happened.
+- Exception · If advice is off limits, leave it out entirely.
+
+### map compose
+我总是|我经常|我为什么|为什么我|我每次|我在回避|我想弄清|老是|i keep|why do i|i always|i often|i wonder if&不确定|到底|还是|是不是真的|是不是|分不清|不知道|or just|or am i|or if|not sure|whether
+
+#### zh
+- 原话 · 我每次投简历前都要拖一阵。我想弄懂自己是还没准备好，还是怕被拒绝。
+- 无效优化 · 我因为恐惧失败而拖延，帮我克服。
+- 优秀改写 · 我每次投简历前都要拖一阵。我想弄明白，在我决定再等等的那一刻，哪些迹象更像是还没准备好，哪些更像是怕被拒绝？
+- 为什么 · 把两种猜想放回同一个决定里，不急着归因。
+- 例外 · 仅仅想说出来时保留原话，不追问、不补其他成因。
+
+#### en
+- Original · I keep turning down invitations and then wondering whether I need rest or I’m avoiding people.
+- Weak edit · Diagnose my social anxiety and give me a plan.
+- Better prompt · I keep turning down invitations. When I decide to say no, how can I tell whether I need rest or I’m avoiding people?
+- Why · The focus stays on the decision and leaves both explanations open.
+- Exception · If the user is sharing a feeling without asking for reflection, keep their wording.
 
 ### map compose
 分享一下|陪我开心|陪我高兴|庆祝|分享喜悦|celebrate|happy news|share the news|excited

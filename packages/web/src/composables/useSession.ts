@@ -6,6 +6,8 @@ import {
   allNodes,
   effectivePrompt,
   outputLanguage,
+  openingAnswer,
+  readMapTitle,
   matchesPromptLanguage,
   languageError,
   splitBilingual,
@@ -87,6 +89,8 @@ function restoreSession(item: SessionRecord, imported = false): SessionRecord {
     for (const key of ['history', 'assignee', 'status']) Reflect.deleteProperty(n, key);
   }
   draft.outputLanguage=outputLanguage(draft.outputLanguage);
+  draft.mapTitle = readMapTitle(draft.mapTitle);
+  draft.intake = readIntake(draft.intake);
   if (imported) delete draft.impactModelRevision;
   if (draft.project) {
     draft.scenario = 'project';
@@ -143,7 +147,14 @@ const errorMessage = ref('');
 const statusToast = ref('');
 const impactEvent = shallowRef<{sessionId:string; changes:ImpactSource[]}>();
 
+function readIntake(value: SessionRecord['intake']) {
+  if (typeof value?.answer==='string' && typeof value.question==='string' && value.answer.trim())
+    return {question:value.question,answer:value.answer};
+}
+
 interface GraphSnapshot {
+  mapTitle?:string;
+  intake?:SessionRecord['intake'];
   tree: FeatureNode[];
   relations: NodeRelation[];
   mapSources?: SessionRecord['mapSources'];
@@ -159,6 +170,8 @@ const MAX_HISTORY = 40;
 
 function cloneGraphSnapshot(session: SessionRecord): GraphSnapshot {
   return {
+    mapTitle:session.mapTitle,
+    intake:readIntake(session.intake),
     tree: JSON.parse(JSON.stringify(session.tree)) as FeatureNode[],
     relations: JSON.parse(JSON.stringify(session.relations ?? [])) as NodeRelation[],
     mapSources: session.mapSources?.map(source=>({...source})),
@@ -321,6 +334,8 @@ export function useSession() {
     if (rStack.length > MAX_HISTORY) rStack.shift();
     redoMap.value[s.id] = rStack;
     s.tree = prev.tree;
+    s.mapTitle=prev.mapTitle;
+    s.intake=prev.intake;
     s.relations = prev.relations;
     s.mapSources = prev.mapSources;
     s.intent = prev.intent;
@@ -341,6 +356,8 @@ export function useSession() {
     uStack.push(cloneGraphSnapshot(s));
     undoMap.value[s.id] = uStack;
     s.tree = next.tree;
+    s.mapTitle=next.mapTitle;
+    s.intake=next.intake;
     s.relations = next.relations;
     s.mapSources = next.mapSources;
     s.intent = next.intent;
@@ -433,6 +450,8 @@ export function useSession() {
       id: createId('tpl'),
       name,
       scenario: s.scenario,
+      mapTitle:s.mapTitle,
+      intake:readIntake(s.intake),
       outputLanguage: s.outputLanguage,
       intent: s.intent,
       layout: s.layout,
@@ -452,6 +471,8 @@ export function useSession() {
     const s = createBlankSession('feature');
     s.title = tpl.name;
     s.rawInput = tpl.rawInput;
+    s.mapTitle=readMapTitle(tpl.mapTitle);
+    s.intake=readIntake(tpl.intake);
     s.tree = JSON.parse(JSON.stringify(tpl.tree)) as FeatureNode[];
     s.scenario = tpl.scenario ?? 'idea';
     s.intent = tpl.intent;
@@ -856,9 +877,22 @@ export function useSession() {
     }
   }
 
-  async function decomposeIdea(autoImpact = false) {
+  function composeAnswer(nodeId:string) {
+    const s=activeSession.value, refs=mapInputs(s);
+    if (!openingAnswer(s) || s.tree[1].id!==nodeId || !s.impactModelRevision ||
+        s.impactModelRevision!==settings.modelRevision || !hasValidModelConfig() || refs.busy ||
+        refs.online || refs.files.length || refs.extra.trim()) return false;
+    // Use the edit's single permitted request. No search, staged attachments,
+    // saved personal notes or second per-node polish on this path.
+    void decomposeIdea(true,true);
+    return true;
+  }
+
+  async function decomposeIdea(autoImpact = false, automaticAnswer = false) {
     const s = activeSession.value;
     const raw = s.rawInput.trim();
+    const opening = openingAnswer(s);
+    if (automaticAnswer && !opening) return;
     const destination = settings.modelRevision;
     const attachments = mapInputs(s);
     const en = settings.locale === 'en';
@@ -879,7 +913,7 @@ export function useSession() {
       return;
     }
 
-    const notes = s.scenario==='idea' ? await requestContext(s,'map',destination) : {};
+    const notes = s.scenario==='idea' && !automaticAnswer ? await requestContext(s,'map',destination) : {};
     if (!notes || activeSession.value!==s || destination!==settings.modelRevision || s.rawInput.trim()!==raw) return;
     stopActiveRequest();
     errorMessage.value = '';
@@ -894,7 +928,7 @@ export function useSession() {
     const initial = !s.tree.length;
     const rewrite = s.scenario === 'rewrite';
     const idea = s.scenario === 'idea';
-    const fingerprint = () => JSON.stringify([s.rawInput,s.tree,s.relations,s.scenario,s.outputLanguage,settings.modelRevision,skillRevision.value,attachments]);
+    const fingerprint = () => JSON.stringify([s.rawInput,s.intake,s.tree,s.relations,s.scenario,s.outputLanguage,s.impactModelRevision,s.treeDirty,s.finalPrompt,settings.modelRevision,skillRevision.value,attachments]);
     const before = fingerprint();
     const check = () => {
       request.signal.throwIfAborted();
@@ -919,18 +953,21 @@ export function useSession() {
       }
       check();
       const answers = allNodes(s.tree).flatMap(n=>n.checked && n.clarification?.status==='answered' && n.clarification.answer ? [{question:n.clarification.question,answer:n.clarification.answer}] : []);
+      if (idea && s.intake) answers.unshift(s.intake);
+      const combined = [raw,...answers.map(a=>a.answer)].join('\n');
       const messages = buildDecomposeTreeMessages({
         rawInput:raw,templateId:s.templateId,rewrite,language:settings.locale,limits:settings.decomposeLimits,
         outputLanguage:idea?s.outputLanguage:undefined,references:sources,answers,dismissed:s.dismissedIdeas,
         personalContext:Object.keys(notes).length?notes:undefined,
-        decisions: idea ? allNodes(s.tree).filter(n=>n.confirmedIdea && n.checked && !n.pendingIdea).map(n=>({label:n.label,idea:n.idea || n.prompt})) : undefined,
+        decisions: idea && !opening ? allNodes(s.tree).filter(n=>n.confirmedIdea && n.checked && !n.pendingIdea).map(n=>({label:n.label,idea:n.idea || n.prompt})) : undefined,
       });
       const generated = await generateMap({
-        input:raw,en,rewrite,sources,outputLanguage:idea?s.outputLanguage:undefined,answers:answers.map(a=>a.answer),existing:!initial,messages:skillMessages(messages,rewrite?'split':'map',rewrite ? undefined : inferIntent(raw)),
+        input:raw,en,rewrite,sources,outputLanguage:idea?s.outputLanguage:undefined,answers:answers.map(a=>a.answer),existing:!initial,
+        opening:!!opening,singleAttempt:automaticAnswer,messages:skillMessages(messages,rewrite?'split':'map',rewrite ? undefined : inferIntent(combined)),
         request:async (payload,attempt)=>{
           check();
           previewTree.value=[];
-          liveThinking.value=attempt?(en?'Repairing the map…':'正在重试并修复导图…'):'';
+          liveThinking.value=attempt?(en?'Repairing the map…':'正在重试并修复导图…'):opening?(en?'Organizing your answer…':'正在结合你的回答整理导图与提示词…'):'';
           let buffer='', lastPartialAt=0, lastNodeTotal=0, reason='';
           const text = await sharedLlmClient.stream(model,payload,{
             signal:request.signal,jsonObject:true,onFinishReason:r=>{reason=r;},
@@ -962,7 +999,7 @@ export function useSession() {
         r.fromId = ids.get(r.fromId)!;
         r.toId = ids.get(r.toId)!;
       }
-      const parsed = reconcileTree(initial ? [] : s.tree, s.relations, incoming, idea ? s.dismissedIdeas : undefined);
+      const parsed = reconcileTree(initial || opening ? [] : s.tree, s.relations, incoming, idea ? s.dismissedIdeas : undefined);
       if (s.scenario === 'rewrite') {
         if (initial && parsed.nodes.length && !preservesSections(raw, parsed.nodes)) {
           parsed.nodes = splitSections(raw);
@@ -978,7 +1015,12 @@ export function useSession() {
       }
       s.thinkingLog = parsed.thinking;
       if (parsed.nodes.length > 0) {
-        if (!initial) pushUndoSnapshot();
+        if (!initial && !automaticAnswer) pushUndoSnapshot();
+        if (opening) {
+          s.intake=opening;
+          selectedNodeId.value=null;
+        }
+        s.mapTitle=parsed.mapTitle;
         s.intent = parsed.intent;
         s.directions=parsed.directions;
         s.mapSources = sources.map(({title,url})=>({title,url}));
@@ -1170,6 +1212,7 @@ export function useSession() {
     addRelation,
     deleteRelation,
     decomposeIdea,
+    composeAnswer,
     expandNodeWithAi,
     copyNodePrompt,
     instantAssemblePrompt,

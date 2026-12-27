@@ -12,6 +12,16 @@ const temp=mkdtempSync(join(tmpdir(),'promptree-discovery-'));
 const calls=[];
 const question='你觉得 AI 会取代程序员吗？';
 const purchase='我想买一台电脑。';
+const course='我想通过运动控制系统考试，但我之前上课一点没听。';
+const tutoring='带着我复习，按我的资料和考试范围先提问，再根据我的回答讲解。';
+const lesson={mapTitle:'运动控制系统备考',intent:'knowledge',nodes:[
+  {label:'备考起点',prompt:'请带我复习运动控制系统，目标是通过考试。之前上课我基本没听。'},
+  {label:'核对资料',prompt:'对照资料和考试范围，选一个后续会用到的概念。'},
+  {label:'先问再等',prompt:'请先问一道能看出我思路的问题，然后等我回答。'},
+  {label:'针对卡点讲解',prompt:'找出我想偏的第一步再讲解。',children:[
+    {label:'换题自测',basis:'suggestion',prompt:'请换道题让我再试。',reason:'确认能独立解题。'},
+  ]},
+]};
 const directions=[
   {label:'工作边界',prompt:'哪些任务容易被替代，哪些仍需人来判断？'},
   {label:'反方证据',prompt:'什么证据会让你改变这个判断？'},
@@ -24,7 +34,9 @@ const server=createServer(async(req,res)=>{
   const input=JSON.parse(JSON.parse(body).messages.at(-1).content);
   calls.push(input);
   const grade={marks:{intent:18,context:18,constraints:18,output:18,verification:18},advice:['关注变化的证据。']};
-  const reply=input.action ? {intent:'discussion',before:grade,after:grade,candidate:question+'你是指什么岗位？',
+  const reply=input.input===course ? (input.answers ? lesson : {
+    intent:'knowledge',purpose:{state:'unclear',options:[tutoring,'帮我安排复习计划。']},nodes:[{label:'备考',prompt:course}],
+  }) : input.action ? {intent:'discussion',before:grade,after:grade,candidate:question+'你是指什么岗位？',
     quality:{benefit:'澄清岗位',risk:''}} : input.selected ? {directions:[fresh]} : {
     intent:input.input===question?'discussion':'decision',
     nodes:[{label:input.input===purchase?'购买电脑':'程序员的未来',prompt:input.input}],directions,
@@ -163,8 +175,32 @@ try {
   await click('map-undo');
   assert.equal(await copy(),purchase);
   assert.equal(calls.length,5);
+  await click('new');
+  await test('impact-default').check();
+  await test('input').fill(course);
+  await click('decompose');
+  await click('context-skip');
+  await test('map-choice').filter({hasText:tutoring}).click();
+  await click('map-confirm');
+  await test('map-title').filter({hasText:lesson.mapTitle}).waitFor();
+  assert.equal(calls.length,7);
+  assert.equal(calls.at(-1).answers[0].answer,tutoring);
+  for(const field of ['personalContext','decisions','references']) assert.equal(calls.at(-1)[field],undefined);
+  const full=await copy();
+  assert.match(full,/等我回答/);
+  assert.doesNotMatch(full,/换道题|我需要的帮助|我的想法|安排复习计划/);
+  await click('preview');
+  await test('final').waitFor();
+  await page.locator('[data-node-id]').filter({hasText:'先问再等'}).first().click();
+  await test('final').locator('mark').waitFor();
+  assert.match(await test('final').locator('mark').innerText(),/等我回答/);
+  assert.equal(await test('final').textContent(),full);
+  await shot('learning');
+  await click('map-undo');
+  assert.equal(await copy(),course);
+  assert.equal(calls.length,7);
   assert.deepEqual(errors,[]);
-  console.log('Passed: context consent, cancel, filtering, skip, score, revision risk, map, selective directions, refresh, answer, copy and undo');
+  console.log('Passed: context consent, cancel, filtering, skip, score, revision risk, map, selective directions, refresh, answer, guided remap, preview highlight, copy and undo');
 } finally {
   server.close();
   await app?.close();

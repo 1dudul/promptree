@@ -28,7 +28,9 @@ jobs:
         run: pnpm build
 
       - name: Run unit tests
-        run: pnpm test
+        run: |
+          pnpm test
+          node --test packages/web/tests/treeLayout.test.mjs
 
       - name: Typecheck workspace
         run: pnpm typecheck

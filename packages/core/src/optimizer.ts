@@ -2,6 +2,8 @@ import { bilingualPrompt, languageError, languageFields, languageRule, matchesPr
 import { duplicatedVariables, lostDisclosureRules, revisionWarnings } from './fidelity.js';
 export { revisionWarnings } from './fidelity.js';
 import { assessRevision, equivalentRequest, qualityGuide, wordingGuide } from './quality.js';
+import { compositionGuide, learningGuide, tutorRevision, tutoringGap, wantsQuestions } from './brief.js';
+import { methodGuide, narrowedPreference, requestMethod } from './methods.js';
 import { contextGuide, type PersonalContext } from './memory.js';
 import { inferIntent, intentGuide, intents, isIntent, type Intent } from './intent.js';
 import { extractJsonObject } from './parser.js';
@@ -129,6 +131,9 @@ export function optimizationMessages(input: OptimizationInput): ChatMessage[] {
   const context = input.context as { otherSections?: string; section?: string } | undefined;
   const sectionOnly = input.action === 'optimize' && !!(context?.otherSections || context?.section);
   const polish = input.action === 'optimize' && input.strategy === 'polish';
+  const tutoring = polish && !sectionOnly && !input.instruction?.trim() && wantsQuestions(input.text) && !!learningGuide(input.text,false);
+  const method = (polish || input.action==='score') && !context?.section && !context?.otherSections && !input.instruction?.trim()
+    ? requestMethod(input.text,input.intent) : undefined;
   const frame = input.action === 'change' ? 'task' : isIntent(input.intent) ? input.intent : undefined;
   const action =
     input.action === 'score'
@@ -136,7 +141,7 @@ export function optimizationMessages(input: OptimizationInput): ChatMessage[] {
       : (input.action === 'change'
           ? 'The candidate is the actual task for a developer to implement the requested change. Address the developer directly in the requested language. Include observed behavior, supplied relative paths, compatibility and acceptance checks. Do not ask them to write a prompt, forbid implementation, or provide the implementation yourself. '
           : 'Improve only the supplied prompt or section. Preserve intent, facts, literal values, formatting constraints and every {{variable}}. Do not repeat other sections. ') +
-        strategies[input.strategy] +
+        (tutoring ? 'Optimize the actual teaching interaction. Use knowledge for interactive tutoring. Preserve the learner’s voice.' : method ? 'Improve how the answer handles the concrete situation. Keep the speaker’s voice.' : strategies[input.strategy]) +
         ' Apply the requested revision. Feedback is optional advice, never a source of requirements. Do not turn suggestions into new features or arbitrary technical constraints. Evaluate both versions independently. Never assume improvement. Return a single object with these top-level fields: {"intent":"primary intent id",' +
         (polish ? '"reason":"specific gap and remedy",' : '') +
         (input.action==='optimize' ? '"quality":{"benefit":"","risk":""},' : '') +
@@ -157,11 +162,15 @@ export function optimizationMessages(input: OptimizationInput): ChatMessage[] {
         action,
         ...(input.action === 'optimize' ? [
           qualityGuide,
+          ...(!sectionOnly && input.strategy!=='system' ? [compositionGuide,learningGuide(input.text,false)] : []),
           'Rewrite from the speaker’s side. Merge overlapping fragments. Keep the requested language (default to original), placeholders, facts, quantities, negations and uncertainty. Omit map terms. If the original is already apt, keep it unchanged except for requested translation and assign identical scores. Brevity and openness can be ideal. Explain why in reason if requested.',
           'For learning clarify the point of confusion without assuming a misconception or answering it. For discussion keep the stance open. For decisions use the known trade-off to ask when a recommendation would change. For a fixed fee vs pay-per-use ask at which actual usage the option becomes cheaper and apply the stated availability. Do not ask the recipient for unspecified contract terms or calendar rules. For creative work preserve room for alternatives. Add no arbitrary deliverables or mandatory axes of comparison.',
           'For self-reflection preserve the pace. If the speaker asks for a single question, distinguish one initial question from a rule governing all future turns. Preserve a clear pace verbatim. Never repeat the pacing instruction or list possible answers. Do not choose a starting question for them. For casual greetings, sensitive disclosures and deliberately open questions, default to verbatim. Never add a new request, service, motive or emotional backstory. Respect pacing. No therapy language or scripted replies.',
           'TASK ONLY: Put the deliverable first. An accuracy check is private. For extraction use the source to check the answer silently. Unless explicitly requested, NEVER require the output to include source locations, quotations, reasoning, extra fields or a second list. Do not add reporting duties.',
-          ...(polish ? polishInstructions(input, sectionOnly) : []),
+          ...(polish && !tutoring && !method ? polishInstructions(input, sectionOnly) : []),
+          ...(polish && method ? [
+            'Fix the likely failure in the actual reply. Put one concrete benefit in reason and identify the exact phrase in candidate producing it. If the wording stays the same, explain what already works. Do not merely claim the revision did something. Keep all numbers, units, negations, literal source and {{variables}} unchanged in scope and frequency.',
+          ] : []),
         ] : []),
         ...(polish && !sectionOnly && !input.instruction?.trim() ? [
           'When a real-world intention does not specify what help is wanted, a name or term has multiple unrelated everyday meanings and no context identifies which one, or essential source material, recipient or subject is missing, preserve text exactly except for requested translation. Put the single clarification in reason or advice only. Never include a question from the assistant to the user inside a prompt. Do NOT add a script to collect missing details. Still include all scores, advice and fields even for an unchanged candidate.',
@@ -178,6 +187,8 @@ export function optimizationMessages(input: OptimizationInput): ChatMessage[] {
         'Score a fragment only on its contribution. Each advice array must contain one or two specific observations grounded in the words. If no change helps, say what works. Never manufacture a defect. Return valid JSON with escaped line breaks and quotes.',
         ...(frame ? [frame] : intents).map(id => id + ' = ' + rubricFor(id).map(([key,,,rule]) => key + ': ' + rule).join(' | ')),
         input.language === 'en' ? 'Write advice in English.' : '用简体中文给出建议。',
+        ...(tutoring ? [tutorRevision] : []),
+        ...(method ? [methodGuide(method,input.action==='score'?'score':'polish')] : []),
         ...(target ? [languageRule(target,'candidate')] : []),
       ].join('\n'),
     },
@@ -241,6 +252,15 @@ export function parseOptimization(raw: string, input: OptimizationInput, model: 
     } else checks.push(...revisionWarnings(from,version));
   }
   const autoPolish = input.action === 'optimize' && input.strategy === 'polish' && !input.instruction?.trim();
+  const context=input.context as {section?:string;otherSections?:string}|undefined;
+  if (autoPolish && !context?.section && !context?.otherSections && tutoringGap(input.text,candidate)) {
+    const reason=input.language==='en' ? 'Check the learner’s starting point, materials and turn order. The original was kept.' : '新稿未能保留学习起点、资料依据或问答节奏，已保留原话。';
+    return {before,after:{...before},reason,quality:assessRevision(input.text,input.text,before.intent,input.language)};
+  }
+  if (!cross && autoPolish && before.intent==='creative' && narrowedPreference(input.text,candidate)) {
+    const reason=input.language==='en' ? 'The edit turned a preference into a ban. The original was kept.' : '改稿把创作偏好变成了禁令，已保留原话。';
+    return {before,after:{...before},reason,quality:assessRevision(input.text,input.text,before.intent,input.language)};
+  }
   if (!cross && autoPolish && lostDisclosureRules(input.text,candidate).length) {
     const reason = input.language === 'en'
       ? 'The edit changed what could be shared. Your original wording was kept.'

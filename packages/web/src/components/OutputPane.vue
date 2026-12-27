@@ -16,6 +16,7 @@ import {
 } from 'lucide-vue-next';
 import {
   allNodes,
+  applyPromptVariables,
   splitBilingual,
   matchesPromptLanguage,
   computeLineDiff,
@@ -193,7 +194,30 @@ function choose(id: string) {
   selectNode(id);
   emit('tab', 'node');
 }
-defineExpose({ close, optimizeOriginal: () => run('optimize', [undefined]) });
+const canLocate=computed(()=>ideaMode.value && props.preferredTab==='total' && !editing.value &&
+  !progress.value && !proposals.value.length && !!currentPrompt.value);
+const highlighted=ref<HTMLElement>();
+const previewParts=computed(()=>{
+  const n=info.value?.node;
+  if (!canLocate.value || !n?.checked || n.pendingIdea || !n.prompt.trim()) return;
+  const pair=splitBilingual(n.prompt);
+  const full=resolvedFinalPrompt.value;
+  const chunks:string[]=[];
+  let offset=0;
+  for(const part of pair ? [pair.zh,pair.en] : [n.prompt]) {
+    const value=applyPromptVariables(part.trim(),variableValues.value);
+    if (!value.trim()) continue;
+    const at=full.indexOf(value,offset);
+    if (at<0 || at!==full.lastIndexOf(value)) continue;
+    chunks.push(full.slice(offset,at),value);
+    offset=at+value.length;
+  }
+  if (chunks.length) return [...chunks,full.slice(offset)];
+});
+watch(()=>info.value?.node.id,()=>{
+  highlighted.value?.querySelector('mark')?.scrollIntoView({block:'nearest'});
+},{flush:'post'});
+defineExpose({ close, canLocate, optimizeOriginal: () => run('optimize', [undefined]) });
 function close() {
   if (
     (proposals.value.length || editing.value || progress.value) &&
@@ -363,9 +387,9 @@ function revert() {
             <button data-testid="copy-zh" @click="copyFinalPrompt('zh')"><Copy/>{{en?'Copy Chinese':'复制中文'}}</button>
             <button data-testid="copy-en" @click="copyFinalPrompt('en')"><Copy/>{{en?'Copy English':'复制英文'}}</button>
           </div>
-          <details v-if="s.scenario === 'rewrite'">
-            <summary>{{ en ? 'Compare with original' : '对照原始提示词' }}</summary>
-            <pre>{{ s.rawInput }}</pre>
+          <details v-if="s.scenario === 'rewrite' || (ideaMode && s.mapTitle && s.tree.length && currentPrompt !== s.rawInput)">
+            <summary>{{ en ? 'Compare with original' : ideaMode ? '对照我的原话' : '对照原始提示词' }}</summary>
+            <pre data-testid="original-prompt">{{ [s.rawInput, s.intake?.answer].filter(Boolean).join('\n\n') }}</pre>
           </details>
           <details v-if="s.versions.some((v) => v.content !== currentPrompt)">
             <summary>{{ en ? 'Compare with saved version' : '对比历史版本' }}</summary>
@@ -387,9 +411,7 @@ function revert() {
               ><button @click="editing = false">{{ en ? 'Cancel' : '取消' }}</button>
             </div>
           </template>
-          <pre v-else-if="currentPrompt" data-testid="final" class="max-h-[50vh] overflow-auto">{{
-            resolvedFinalPrompt
-          }}</pre>
+          <pre v-else-if="currentPrompt" ref="highlighted" data-testid="final" class="max-h-[50vh] overflow-auto"><template v-if="previewParts"><template v-for="(part,i) in previewParts" :key="i"><mark v-if="i%2" class="bg-emerald-100 text-emerald-950 dark:bg-emerald-900 dark:text-emerald-50 rounded">{{ part }}</mark><template v-else>{{ part }}</template></template></template><template v-else>{{ resolvedFinalPrompt }}</template></pre>
           <p v-else class="muted">
             {{
               project

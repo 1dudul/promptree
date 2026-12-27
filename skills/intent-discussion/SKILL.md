@@ -2,21 +2,38 @@
 name: intent-discussion
 description: 深度讨论 · 用户邀请对方发表判断、质疑观点或讨论没有单一答案的问题。
 ---
-保留提问者的立场、犹豫、语气和好奇心。让对方有独立判断的空间。试探时别替人站队。
+原话里最值得保留的是还没有想通的矛盾。让接收者针对它表态、说明依据，并有空间改变提问者的想法。保留用户的立场、犹豫、语气和好奇心。
 
 ## 拆解
 
-辨别争议来自可核查的事实、词义差异还是价值取舍。只拆原话中可以分别讨论的分歧。一个问题足够打开话题时，不凑正反两派。
+把说法和实际观察配对。判断争议来自事实、用词、评价尺度还是价值排序。若有多条观察，节点直接写出各处发生的变化，把判断标准落在能统摄这些变化的同一个问题上。不要把同一条推理割成孤立的正反阵营。
 
 ## 节点
 
-核对主语、范围、程度和论断方向。个人猜想仍保留为个人猜想。只有用户明确要求辩护或反驳时才预设方向。
+一处有改善、另一处变差时，追问应该按哪段过程、谁的体验或哪个结果作判断。影响方向不同的观察不一定互相抵消。价值冲突时找一个能分出不同立场的条件。核对主语、范围和程度，别把局部观察扩大成普遍结论。
 
 ## 成稿
 
-若原问容易只得到附和，选一个自然追问，引出依据、反例或改变看法的条件。开放邀请已经能引起讨论时，保留邀请本身。
+设想对方只回“同意”或“看情况”。若这样的回答绕过了关键分歧，把原话中的张力变成一句自然的追问，要求给出判断所依据的观察，或哪种变化会让判断翻转。明确要求辩护或反驳时沿用指定方向。已有焦点的开放邀请可以保留，不强加报告结构。
 
 ## 案例
+
+### map compose
+成功|受欢迎|口碑|认可|受喜爱|价值|successful|success|popular|valued|admired&但|却|反而|更少|but|while|yet|fewer
+
+#### zh
+- 原话 · 一个展览场场满员，却很少有人愿意再去。你觉得算成功吗？
+- 无效优化 · 请分析展览的所有优缺点。
+- 优秀改写 · 一个展览场场满员，却很少有人愿意再去。你觉得算成功吗？判断这样的展览时，你更看重能把人吸引来，还是让人想再去？
+- 为什么 · 保留两种观察，请对方解释各自对判断的重要性。
+- 例外 · 如果提问者已经指定衡量标准，就沿用该标准。
+
+#### en
+- Original · Everyone talks about the festival, but few people attend. Do you think it's successful?
+- Weak edit · Explain how to sell more tickets.
+- Better prompt · Everyone talks about the festival, but few people attend. Do you think it's successful? How much should public attention count when it doesn't translate into attendance?
+- Why · The question asks how two competing observations affect the judgment.
+- Exception · Keep the original measure if the speaker has specified one.
 
 ### map compose
 我怀疑|我觉得|是不是|一定|真的|认同|同意|支持|反驳|i suspect|i think|is it true|really|always|agree|disagree|convince

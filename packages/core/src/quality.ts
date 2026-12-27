@@ -65,7 +65,11 @@ export function assessRevision(original:string,candidate:string,intent:Intent,la
   const benefit=note(raw?.benefit);
   const concern=note(raw?.risk);
   const clear=/^(?:无|没有风险|未发现(?:风险|问题|明显风险)|没有|未改变|不涉及|没有改变(?:决策)?意图(?:或增加新要求)?|none|no (?:change|risk|material risk)|n\/a)[.。！!\s]*$/i;
-  const risk=clear.test(concern)?'':concern;
+  // A model may use the risk field to confirm a check. Only discard a plain
+  // assurance. Keep mixed statements and independent local warnings intact.
+  const assurance=/^(?:未|没有)(?:新增|添加|引入)[^；，,。！？]{1,24}(?:[；，,]只是(?:把|将)?原(?:句|文)已有的[^；，,。！？]{1,45})?[。.]?$/;
+  const mixed=/但|可能|却|仍|不过|风险|遗漏|改变|丢失|不|导致|缺|使得|造成|误|删|忽略/;
+  const risk=clear.test(concern) || (assurance.test(concern) && !mixed.test(concern)) ? '' : concern;
   const warnings=[...literals];
   // Cross-language fidelity was checked per version. Literal word comparisons
   // here would flag legitimate translations of units and conversation boundaries.

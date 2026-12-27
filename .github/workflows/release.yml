@@ -43,6 +43,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build && pnpm test && pnpm typecheck
         shell: bash
+      - name: Check mind map layout
+        run: node --test packages/web/tests/treeLayout.test.mjs
       - name: Verify desktop workflows with local API fixtures
         if: runner.os == 'Linux'
         run: xvfb-run -a pnpm test:desktop

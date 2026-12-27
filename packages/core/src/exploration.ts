@@ -76,7 +76,7 @@ export function purposeChoice(result: TreeDecomposeResult, input: string, purpos
     for (const item of data.options.slice(0,4)) {
       const option = plain(item,80);
       if (!option || choices.some(p=>similar(ideaKey(option),ideaKey(p)))) continue;
-      if (!/帮我|推荐|比较|推[演算]|评估|判断|分析|解释|梳理|给我|教我|如何|怎么|了解|避开|识别|对比|建议|规划|制定|验证|列出|\b(help|show|explain|recommend|compare|assess|decide|suggest|evaluate|avoid|plan|understand|identify)\b/i.test(option)) continue;
+      if (!/帮我|推荐|比较|推[演算]|评估|判断|分析|解释|梳理|给我|教我|带着?我|先问我|辅导我|陪我|讲解|出题|如何|怎么|了解|避开|识别|对比|建议|规划|制定|验证|列出|\b(help|show|explain|recommend|compare|assess|decide|suggest|evaluate|avoid|plan|understand|identify|tutor|coach|quiz|teach|guide|walk me)\b/i.test(option)) continue;
       choices.push(option);
     }
   }
@@ -87,7 +87,7 @@ export function purposeChoice(result: TreeDecomposeResult, input: string, purpos
   const options = needsFallback ? fallback : choices;
   if (options.length < 2) return;
   const label = en ? 'Kind of help' : '我需要的帮助';
-  const question = zh ? '这次你最想让 AI 帮你做什么？' : 'What would you like AI to help you with first?';
+  const question = (!purchase && plain(data?.question,120)) || (zh ? '这次你最想让 AI 帮你做什么？' : 'What would you like AI to help you with first?');
   if (purchase) result.intent = 'decision';
   askFirst(result,input,en,label,question,options);
 }
@@ -95,7 +95,7 @@ export function purposeChoice(result: TreeDecomposeResult, input: string, purpos
 function askFirst(result:TreeDecomposeResult,input:string,en:boolean,label:string,question:string,options:string[]) {
   result.nodes = [
     {id:createNodeId(), label:en?'My idea':'我的想法', idea:input, originalIdea:input, prompt:input, checked:true, expanded:true, children:[]},
-    {id:createNodeId(), label, idea:question, prompt:label, pendingIdea:'question', checked:false, expanded:true, children:[],
+    {id:createNodeId(), label, openingQuestion:true, idea:question, prompt:label, pendingIdea:'question', checked:false, expanded:true, children:[],
       clarification:{question,options,status:'pending',multiple:false}},
   ];
   result.relations = [];

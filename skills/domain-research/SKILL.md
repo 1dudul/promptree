@@ -1,22 +1,56 @@
 ---
 name: domain-research
-description: 论文科研 · 校准论证与材料之间的关系，保留研究范围、不确定性和证据限度。
+description: 研究与证据判断 · 让数据分析、论文表述或效果讨论止于证据支持的范围。
 ---
-识别研究对象、资料来源和要写的部分。限定证据能支撑的结论，保持术语、单位、样本范围和不确定程度。
+辨别写论文、解读数据、讨论判断标准这几种目的。保留样本范围、单位、原有不确定性和说话者立场。讨论时直接用日常问法，不套研究报告结构。
 
 ## 拆解
 
-区分观测结果、推断与解释。结果和讨论分别负责说明数据、解释可能原因与局限。材料不足时不在标题中预判结论。
+分清观测结果、推断和可能解释。做前后比较时，把每期的分子、分母和时间窗放在一起。单独标出同期改变的条件怎样影响归因。讨论提效时，找到两个可能给出不同判断的观察范围，例如单环节速度与整体耗时。一个争议留在一问里，标题不预判结论。
 
 ## 节点
 
-对齐分母、测量条件与时间窗。未发现差异不能证明相同，相关不能证明因果。保留引用与主张的对应关系。
+优先让接收者用可比口径检验变化。基数不同，要用各组自己的分母比较比例。遇到同期因素，问它能否解释变化，避免直接归因。未发现差异不能证明相同。引用紧跟相应主张。
 
 ## 成稿
 
-只选最重要的证据边界。定量结果以原始观察和可复核的计算为限。综合多篇文献时说明各自适用条件。仅润色时保留结论强度。避免补写未提供的引文、样本特征或统计显著性。
+只选最重要的证据边界。定量分析明确用什么口径比较、结果最多能说明什么。同期还有变化时，让对方解释它如何影响归因。效率讨论可问从起点到最终结果，哪些观察会让对方改判。多篇文献先对齐可比条件。仅润色时保留结论强度，不增补引文、样本特征、显著性或研究方案。
 
 ## 案例
+
+### map compose polish
+前后|同期|改动后|调整后|上线后|前后对比|引入后|试点|前一|后一次|before and after|before|pilot|after the change|since the change|at the same time|after launch&数据|人数|样本|比例|占比|率|有效|效果|因果|证明|趋势|说明|导致|data|proportion|rate|rates|effect|effective|improvement|caused|worked|impact
+
+#### zh
+- 原话 · 试点前后，图书馆借书人数变了，入馆人数也不同。同期还延长了开放时间，怎么判断导读服务有没有效果？
+- 无效优化 · 证明导读服务提高借阅率，列出提升幅度和显著性。
+- 优秀改写 · 图书馆试点导读服务前后，借书人数和入馆人数都变了。能否按各期入馆人数比较借书者占比？同期还延长了开放时间，这会怎样影响我们对导读服务效果的判断？
+- 为什么 · 先核对进入比较的人群和分母，再判断同期变化留下了哪些可能解释。
+- 例外 · 同一人反复到访时，先核对统计的是人数还是人次，不能混算。
+
+#### en
+- Original · Our pilot changed how visitors book workshops. Registrations rose, traffic doubled and we ran ads at the same time. Does that show the change worked?
+- Weak edit · Calculate the lift caused by the new booking page.
+- Better prompt · Registrations rose during our booking pilot, traffic doubled and we ran ads at the same time. How did registrations per visitor change, if the figures allow that comparison? Could the ads also account for what we see?
+- Why · A count and a rate can move in opposite directions. Concurrent changes matter for attribution.
+- Exception · If counts are missing, identify the gap without estimating them.
+
+### map compose
+效率|提效|省时|更快|变慢|更慢|快了|productive|productivity|efficient|efficiency|saves time|faster&算|但|可是|反而|却|真的|怎么看|判断|说得上|really|but|count|overall|actually|think
+
+#### zh
+- 原话 · 在线预审让办证窗口处理得更快了，退回重填的次数却多了。你觉得这算效率提高吗？
+- 无效优化 · 请论证预审提高了服务效率，给出详细改革方案。
+- 优秀改写 · 在线预审让办证窗口处理得更快了，退回重填的次数却多了。你怎么看？如果从第一次提交算到真正领证，你对效率的判断会变吗？
+- 为什么 · 改变观察的起终点，就可能看见原来遗漏的代价，保留判断空间。
+- 例外 · 若只问窗口处理速度，沿用原来的范围。
+
+#### en
+- Original · New tools make picking faster but packing now has a backlog. Do you think the warehouse is more productive?
+- Weak edit · Prove the tools boost output and recommend staffing levels.
+- Better prompt · New tools make picking faster but packing now has a backlog. Do you think the warehouse is more productive? Would your view change if we followed each order all the way to shipment?
+- Why · The outcome of the whole operation can differ from the speed of a single step.
+- Exception · Keep the question local if the user only wants to discuss picking.
 
 ### map compose polish
 数据|占比|比率|比例|对照|调查|问卷|实验结果|样本|显著|因果|干预|study|results|data|experiment|cohort|effect|sample|outcome|survey

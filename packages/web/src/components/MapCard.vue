@@ -23,6 +23,7 @@ const {
   activeSession: s,
   pushUndoSnapshot,
   committedNodes,
+  composeAnswer,
   updateNodePrompt,
   deleteRelation,
   notify,
@@ -74,8 +75,8 @@ function resolve(status: 'skipped' | 'answered' | 'pending') {
     notify(en.value ? 'Answer saved' : '已记下你的选择');
   } else question.status=status;
   custom.value='';
-  if (status === 'answered') committedNodes(undefined, n.idea === n.prompt ? n.id : undefined);
   mark();
+  if (status === 'answered' && !composeAnswer(n.id)) committedNodes(undefined, n.idea === n.prompt ? n.id : undefined);
   return true;
 }
 defineExpose({submitAnswer: () => resolve('answered')});
@@ -122,7 +123,7 @@ function save() {
     @click.stop
   >
     <div class="row">
-      <strong class="truncate flex-1">{{ node.label }}</strong>
+      <strong class="min-w-0 flex-1">{{ node.label }}</strong>
       <button
         v-if="!node.pendingIdea && !edit && (!locked || node.decision === 'locked')"
         data-testid="map-lock"

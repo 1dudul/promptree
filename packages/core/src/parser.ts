@@ -1,5 +1,7 @@
 import { bilingualPrompt, matchesPromptLanguage, outputLanguage, splitBilingual } from './output-language.js';
 import { revisionWarnings } from './fidelity.js';
+import { isGuidedLearning } from './skills.js';
+import { requestMethod } from './methods.js';
 import { extractPromptVariables } from './export.js';
 import { inferIntent, isIntent, type Intent } from './intent.js';
 import { allNodes, relationKey, validateTree } from './graph.js';
@@ -607,6 +609,7 @@ function taskIntro(raw:string,selected:string,tree:FeatureNode[]) {
 }
 
 export function assemblePromptFromTree(params: {
+  prose?:boolean;
   rawInput: string;
   intent?: Intent;
   language?: 'en' | 'zh';
@@ -654,7 +657,7 @@ export function assemblePromptFromTree(params: {
   const relationsText=serializeRelationsToText((params.relations??[]).filter(r=>ids.has(r.fromId) && ids.has(r.toId)),params.nodes,options);
   const prompts=selected.map(n=>n.prompt.trim());
   const intro=taskIntro(params.rawInput,prompts.join('\n'),params.nodes);
-  const simple=(selected.length<=3 || !params.rawInput && selected.length<=6) && !relationsText && selected.every(n=>n.prompt.trim() &&
+  const simple=(params.prose || selected.length<=3 || !params.rawInput && selected.length<=6) && !relationsText && selected.every(n=>n.prompt.trim() &&
     !n.criteria?.length && !n.files?.length && !n.children.some(child=>child.checked && !child.pendingIdea && child.children.length));
   // Short tasks should copy as usable requests, with no framework or boilerplate.
   const body=simple ? prompts.join('\n\n') : serializeTreeToOutline(params.nodes,options);
@@ -756,6 +759,9 @@ export function previewPrompt(session: SessionRecord): string {
     return parts.join('\n\n');
   }
   const intent = isIntent(session.intent) ? session.intent : inferIntent(session.rawInput);
+  const brief=[session.rawInput,session.intake?.answer].join('\n');
+  const prose=isGuidedLearning(brief) || (!!session.mapTitle && !session.mapSources?.length &&
+    session.tree.length<=6 && !!requestMethod(brief,intent));
   const target=outputLanguage(session.outputLanguage);
   const active=allNodes(session.tree).filter(n=>n.checked && !n.pendingIdea && n.decision!=='excluded' && n.decision!=='undecided');
   const unpaired=active.filter(n=>!splitBilingual(n.prompt));
@@ -776,12 +782,12 @@ export function previewPrompt(session: SessionRecord): string {
           return {...n,label,prompt,clarification,children:localize(n.children)};
         });
       }
-      return assemblePromptFromTree({intent,language,rawInput:'',nodes:localize(session.tree),relations:session.relations});
+      return assemblePromptFromTree({intent,prose,language,rawInput:'',nodes:localize(session.tree),relations:session.relations});
     }
     if (partial) return render(matchesPromptLanguage(unpaired[0].prompt,'zh')?'zh':'en');
     return target && target!=='both' ? render(target) : bilingualPrompt(render('zh'),render('en'));
   }
-  return assemblePromptFromTree({intent,language:en?'en':'zh',rawInput:session.rawInput,nodes:session.tree,relations:session.relations});
+  return assemblePromptFromTree({intent,prose,language:en?'en':'zh',rawInput:session.rawInput,nodes:session.tree,relations:session.relations});
 }
 
 export function effectivePrompt(session: SessionRecord): string {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync, readdirSync } from 'node:fs';
-import { defaultSkillIds, inferIntent, inferPromptDomain, intents, isDomainSkill, optimizationMessages, promptDomains,
+import { defaultSkillIds, inferIntent, inferPromptDomain, intents, isDomainSkill, isGuidedLearning, optimizationMessages, promptDomains,
   skillBody, skillsForIntent, type Intent, type SkillStage } from '../index.js';
 import { parseSkill, withSkills, buildDecomposeTreeMessages, skillBudget, parseTreeDecomposeOutput, assemblePromptFromTree } from '../index.js';
 
@@ -137,6 +137,55 @@ test('automatic domain rules respect manual specialists, local permissions and b
   assert.ok(!skillsForIntent([],bundled,'task',text).includes(local));
 });
 
+test('guided study is distinct from single questions, source text and non-tutoring deliverables',()=>{
+  for (const input of [
+    '我想通过运动控制系统考试，但我之前上课一点没听。', '我想开始学习运动控制系统',
+    '请参考我发的课件辅导我。', '带着我从零学离散数学。', '先问我，等我回答再讲解。',
+    'I missed most lectures. Help me prepare for my math final.', 'Tutor me using my course notes.',
+  ]) {
+    assert.equal(isGuidedLearning(input), true, input);
+    assert.equal(inferPromptDomain(input),'learning',input);
+  }
+  for (const input of [
+    '我在复习，解释一下什么是闭环控制。','我只想知道这道题为什么错了。','请起草一份期末复习通知。',
+    '翻译这段关于复习的话。','帮我整理复习资料。', '有个问题。\n原文：请带我学数学。',
+    '请看“我想备考，带我学习”这段话。','我想通过考试，心情很差，先听我说。','先提问再回答。',
+    'My parser needs to pass this unit test.', 'Write an email about exam prep.',
+    'Explain this question from my exam.', 'Just tell me what this term means.',
+  ]) assert.equal(isGuidedLearning(input),false,input);
+});
+
+test('a confirmed teaching request routes by the answer, including the requested language, without using question or reference text',()=>{
+  const rawInput='我想通过运动控制系统考试，但我之前上课一点没听。';
+  const answer='让 AI 看我的资料，带着我一起学习，从我的资料和考试范围出发。希望你先提问，再根据我的回答讲解。';
+  const answers=[{question:'备考时要我代写代码吗？', answer}];
+  const route=(params:Partial<Parameters<typeof buildDecomposeTreeMessages>[0]>)=>{
+    const messages=buildDecomposeTreeMessages({templateId:'feature',rawInput,...params});
+    const plan=skillsForIntent([],bundled,'task',messages);
+    const [system,user]=withSkills(messages,plan,'map');
+    assert.equal(user,messages[1]);
+    return {system:system.content,domains:plan.filter(isDomainSkill).map(s=>s.id)};
+  };
+  const sample=/- 原话 · 我落了几堂电路课/;
+  assert.doesNotMatch(route({}).system,sample);
+  const chosen=route({answers});
+  assert.deepEqual(chosen.domains,['builtin:domain-learning']);
+  assert.match(chosen.system,sample);
+  assert.match(chosen.system,/问完先等我答/);
+  assert.doesNotMatch(chosen.system,/运动控制系统|代写代码/);
+  assert.match(route({answers,outputLanguage:'en'}).system,/- Original · I missed some chemistry classes/);
+  assert.deepEqual(route({rawInput:'关于这门课。',answers}).domains,['builtin:domain-learning']);
+  assert.deepEqual(route({rawInput:'关于这门课。',answers:[{question:answer,answer:'那一项。'}]}).domains,[]);
+  assert.doesNotMatch(route({answers,decisions:[{label:'目标',idea:rawInput}]}).system,sample);
+  assert.doesNotMatch(route({answers,dismissed:['旧要求']}).system,sample);
+  assert.doesNotMatch(route({answers:[{question:'怎么学？',answer:'按考纲帮我复习，不要先问我，直接讲。'}]}).system,sample);
+  assert.doesNotMatch(route({rawInput:'Help me study for my exam. Don’t quiz me.'}).system,/- Original · I missed some chemistry classes/);
+  const draft=optimizationMessages({action:'optimize',strategy:'polish',text:rawInput+answer,language:'zh'});
+  const methods=skillsForIntent([],bundled,'task',draft);
+  assert.match(withSkills(draft,methods,'compose')[0].content,sample);
+  assert.doesNotMatch(withSkills(draft,methods,'polish')[0].content,sample);
+});
+
 test('routing ignores unrelated references, quoted topics, personal notes and neighboring fragments',()=>{
   const target='把这句话改短一点。';
   for (const text of [target,'翻译这段关于 Python 的论文。','提取“开发一个播放器”中的动词。','整理工作事项。\n原文：撰写研究论文'])
@@ -150,6 +199,50 @@ test('routing ignores unrelated references, quoted topics, personal notes and ne
   assert.deepEqual(routed({input:'AI 会取代程序员吗？'},'discussion'),[]);
   assert.deepEqual(routed({action:'score',text:'写一个程序'}),[]);
   assert.deepEqual(routed({input:'计算这个三角函数的积分'}),[]);
+});
+
+test('the intended response selects the technique even when subjects overlap',()=>{
+  const cases = [
+    ['task', '分析试用数据是否能证明排队时间缩短是新流程导致的。', 'research'],
+    ['task','Compare these before and after figures. Can we tell whether the intervention worked?', 'research'],
+    ['discussion','从接单到交付的总体效率有变化吗？你怎么看？','research'],
+    ['discussion','Do you think it’s fair to ban bikes from the plaza?', 'everyday'],
+    ['discussion','艺术一定要有用吗？', undefined],
+    ['task','请根据晚餐时间和现有设备帮我规划备餐。','everyday'],
+    ['task','Help me schedule the airport trip. There is only one car.', 'everyday'],
+    ['task','Plan the conference setup before lunch.',undefined],
+    ['task','Write a team update about the new meal plan.', 'writing'],
+    ['task','帮我起草一份提醒大家按时吃早餐的通知。','writing'],
+    ['task','请重构统计函数，保持调用方兼容。','coding'],
+    ['casual','刚吃完晚饭，来聊聊。','everyday'],
+    ['reflection','我是不是只在害怕自己不够好？','emotional'],
+  ] as const;
+  for (const [intent,text,domain] of cases) assert.equal(inferPromptDomain(text,intent),domain,text);
+});
+
+test('clarified purchases and plans select a single useful example, with no scenario attached to a bare greeting or a node',()=>{
+  const defaults=bundled.filter(s=>defaultSkillIds.includes(s.id));
+  function system(rawInput:string, intent:Intent,answer?:string,stage:SkillStage='map') {
+    const messages=stage==='map' ? buildDecomposeTreeMessages({templateId:'feature',rawInput,
+      answers:answer ? [{question:'要我帮忙写程序还是准备考试？',answer}] : undefined})
+      : optimizationMessages({action:'optimize',strategy:'polish',language:'zh',text:rawInput});
+    const skills=skillsForIntent(defaults,bundled,intent,messages);
+    const [system,user]=withSkills(messages,skills,stage);
+    assert.equal(user,messages[1]);
+    assert.ok((system.content.match(/- (?:Original|原话) · /g)??[]).length<=1);
+    return system.content;
+  }
+  const tiny=/- (?:Original|原话) · /;
+  assert.doesNotMatch(system('在吗？','casual'),tiny);
+  assert.doesNotMatch(system('Hi!','casual'),tiny);
+  assert.doesNotMatch(system('看板','task'),tiny);
+  const purchase=system('打算换个打印机。','task','帮我判断现在是否有必要买。');
+  assert.match(purchase,/- 原话 · 想买个投影仪/);
+  assert.doesNotMatch(purchase,/要我帮忙写程序|domain-learning|domain-coding/);
+  assert.match(system('About tomorrow.','task','Plan lunch. We have only one oven.'),/- Original · Help me plan lunch/);
+  const sound='只靠声音表现一个场景，不要旁白。';
+  assert.match(system(sound,'creative'),/- 原话 · 想几个只用声音/);
+  assert.doesNotMatch(system(sound,'creative',undefined,'polish'),tiny);
 });
 
 test('a focused technique applies to the target only and yields to instructions and manual skills',()=>{

@@ -48,6 +48,17 @@ test('a seeded smoke run covers each intent, supports repeatable slices and reje
   }
 });
 
+test('practice covers all intents with twelve distinct prompts separate from the default set',()=>{
+  const {records,stats}=result(['--group','practice']);
+  assert.deepEqual(stats.groups,{practice:12});
+  assert.equal(new Set(records.map(x=>x.item.id)).size,12);
+  assert.equal(new Set(records.map(x=>x.item.input)).size,12);
+  assert.deepEqual(new Set(records.map(x=>x.item.intent)),new Set(intents));
+  assert.deepEqual(records.filter(r=>r.hint!==r.item.intent).map(x=>x.item.id),[]);
+  assert.deepEqual(result(['--ids','practice-creative']).records.map(r=>r.item.id),['practice-creative']);
+  assert.equal(stats.requests,undefined);
+});
+
 test('comparison pairs only unchanged fixtures and identifies a resolved local mismatch',()=>{
   const args=['--ids','task-01,creative-01'];
   const {records}=result(args);

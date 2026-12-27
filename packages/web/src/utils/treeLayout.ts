@@ -21,6 +21,9 @@ export interface PositionedNode {
   label: string;
   note?: string;
   prompt: string;
+  preview?: string;
+  labelLines: number;
+  previewLines: number;
   checked: boolean;
   expanded: boolean;
   hasChildren: boolean;
@@ -47,44 +50,29 @@ export interface TreeLayoutResult {
   height: number;
 }
 
-const ROOT_WIDTH = 160;
-const ROOT_HEIGHT = 48;
-const MODULE_WIDTH = 192;
-const MODULE_HEIGHT = 58;
-const LEAF_WIDTH = 216;
-const LEAF_HEIGHT = 58;
-const LEAF_COMPACT_HEIGHT = 54;
+const ROOT_WIDTH = 198;
+const ROOT_HEIGHT = 72;
+const MODULE_WIDTH = 208;
+const LEAF_WIDTH = 218;
 
-const H_GAP = 68;
+const H_GAP = 56;
 const V_GAP = 14;
 const GROUP_GAP = 24;
 const PADDING_X = 64;
 const PADDING_Y = 56;
 
-function getNodeSize(depth: number, hasPrompt: boolean): { width: number; height: number } {
-  if (depth === 0) return { width: ROOT_WIDTH, height: ROOT_HEIGHT };
-  if (depth === 1) return { width: MODULE_WIDTH, height: MODULE_HEIGHT };
-  return {
-    width: LEAF_WIDTH,
-    height: hasPrompt ? LEAF_HEIGHT : LEAF_COMPACT_HEIGHT,
-  };
+// Estimate one line before positioning siblings. Stop as soon as a second line is
+// necessary, even for long pasted material. CSS clamps at the same row counts.
+function rows(text: string, width: number, fontSize: number): number {
+  if (!text) return 0;
+  for (const char of text) {
+    width -= fontSize * (char.charCodeAt(0) < 128 ? 0.63 : 1);
+    if (width < 0) return 2;
+  }
+  return 1;
 }
 
-interface MeasureNode {
-  id: string;
-  isRoot: boolean;
-  left?: boolean;
-  depth: number;
-  branchIndex: number;
-  label: string;
-  note?: string;
-  prompt: string;
-  checked: boolean;
-  expanded: boolean;
-  hasChildren: boolean;
-  childCount: number;
-  width: number;
-  height: number;
+interface MeasureNode extends Omit<PositionedNode, 'x' | 'y'> {
   subtreeHeight: number;
   children: MeasureNode[];
 }
@@ -94,7 +82,13 @@ function buildMeasureTree(
   depth: number,
   branchIndex: number
 ): MeasureNode {
-  const { width, height } = getNodeSize(depth, Boolean(node.prompt || node.note));
+  const width = depth === 1 ? MODULE_WIDTH : LEAF_WIDTH;
+  const caption = (node.pendingIdea === 'question' ? node.clarification?.question : node.idea || node.prompt || node.note)?.trim();
+  const preview = caption === node.label.trim() ? undefined : caption;
+  const hasBadge = node.pendingIdea || node.clarification || !node.checked || node.sourceState;
+  const labelLines = rows(node.label, width - 66 - (hasBadge ? 58 : 0), 13) || 1;
+  const previewLines = rows(preview ?? '', width - 52, 12);
+  const height = Math.max(46, 16 + 19 * labelLines + (previewLines ? 3 + 17 * previewLines : 0));
   const visibleChildren =
     !node.pendingIdea && node.expanded && node.children.length > 0
       ? node.children.map((c) => buildMeasureTree(c, depth + 1, branchIndex))
@@ -113,6 +107,9 @@ function buildMeasureTree(
     depth,
     branchIndex,
     label: node.label,
+    preview,
+    labelLines,
+    previewLines,
     note: node.note,
     prompt: node.prompt ?? '',
     checked: node.checked,
@@ -145,6 +142,8 @@ export function computeHorizontalTreeLayout(
     depth: 0,
     branchIndex: -1,
     label: rootLabel.trim() || '我的想法',
+    labelLines: 2,
+    previewLines: 0,
     prompt: '',
     checked: true,
     expanded: true,
@@ -169,6 +168,9 @@ export function computeHorizontalTreeLayout(
       depth: m.depth,
       branchIndex: m.branchIndex,
       label: m.label,
+      preview: m.preview,
+      labelLines: m.labelLines,
+      previewLines: m.previewLines,
       note: m.note,
       prompt: m.prompt,
       checked: m.checked,
@@ -227,8 +229,54 @@ export function computeHorizontalTreeLayout(
   };
 }
 
+// In a narrow portrait panel, read the same branches top-to-bottom with a
+// gutter for parent links. The incoming layout is already in pre-order.
+function stackBranches(base: TreeLayoutResult, width: number): TreeLayoutResult {
+  let top = PADDING_Y;
+  const nodes = base.nodes.map(node => {
+    const inset = node.depth * 24;
+    const cardWidth = Math.max(node.width, width - inset);
+    const previewLines = Math.min(node.previewLines, rows(node.preview ?? '', cardWidth - 52, 12));
+    const height = node.height - 17 * (node.previewLines - previewLines);
+    const placed = {...node, x:PADDING_X + inset, y:top, width:cardWidth, height, previewLines};
+    top += height + 8;
+    return placed;
+  });
+  const positions = new Map(nodes.map(n=>[n.id,n]));
+  const edges = base.edges.map(edge=>{
+    const parent = positions.get(edge.fromId)!, child = positions.get(edge.toId)!;
+    const x = parent.x + 12, y = child.y + child.height / 2;
+    return {...edge, path:'M '+x+' '+(parent.y+parent.height)+' V '+(y-8)+' q 0 8 8 8 H '+child.x};
+  });
+  return {nodes,edges,width:Math.max(...nodes.map(n=>n.x+n.width)) + PADDING_X, height:top + PADDING_Y};
+}
+
+type CanvasSpace = {width:number; height:number};
+
+function fitScale(items: PositionedNode[], space: CanvasSpace) {
+  return Math.min(
+    space.width / (Math.max(...items.map(n=>n.x+n.width)) - Math.min(...items.map(n=>n.x))),
+    space.height / (Math.max(...items.map(n=>n.y+n.height)) - Math.min(...items.map(n=>n.y))), 1);
+}
+
+export function computeMindMapLayout(rootLabel: string, branches: FeatureNode[], space?: CanvasSpace): TreeLayoutResult {
+  const map = balancedMap(rootLabel, branches);
+  if (!map.nodes.length || !space || space.width <= 0 || space.height <= 0) return map;
+  const scale = fitScale(map.nodes,space);
+  if (scale >= 0.8) return map;
+  // An open prompt preview can shrink a two-sided map. Change orientation
+  // only for a meaningful gain in legibility and never reorder the ideas.
+  const single = branches.length < 2 ? map : computeHorizontalTreeLayout(rootLabel, branches);
+  const best = fitScale(single.nodes,space) > scale * 1.18 ? single : map;
+  if (space.width < 490) {
+    const stack = stackBranches(single,space.width);
+    if (fitScale(stack.nodes,space) > fitScale(best.nodes,space) * 1.12) return stack;
+  }
+  return best;
+}
+
 // Keep siblings in source order. Reflect one half around a common root, without changing the tree.
-export function computeMindMapLayout(rootLabel: string, branches: FeatureNode[]): TreeLayoutResult {
+function balancedMap(rootLabel: string, branches: FeatureNode[]): TreeLayoutResult {
   if (branches.length < 2) return computeHorizontalTreeLayout(rootLabel, branches);
   const weights = branches.map((n,i) => buildMeasureTree(n,1,i).subtreeHeight + GROUP_GAP);
   const total = weights.reduce((sum,h) => sum+h,0);
@@ -306,7 +354,7 @@ export function computeRelationArcs(
     const b = map.get(rel.toId);
     if (!a || !b) return;
 
-    const sameColumn = Math.abs(a.x - b.x) < 50;
+    const sameColumn = Math.abs(a.x - b.x) < 50 || Math.abs(a.x + a.width - b.x - b.width) < 2;
     const laneOffset = 64 + (index % 5) * 23;
     const spanTop = Math.min(a.y, b.y);
     const spanBottom = Math.max(a.y + a.height, b.y + b.height);

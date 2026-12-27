@@ -63,6 +63,8 @@ export interface MapSource {
 export type Evidence = { title: string; quote: string; url?: string };
 
 export interface FeatureNode {
+  /** Local marker for the initial two-node purpose picker, never read from model JSON. */
+  openingQuestion?: boolean;
   /** A draft on the canvas. Selecting an ancestor never accepts this node. */
   confirmedIdea?: boolean;
   /** Exact prompt that already incorporates the user's translated clarification. */
@@ -108,6 +110,7 @@ export interface NodeRelation {
 }
 
 export interface TreeDecomposeResult {
+  mapTitle?: string;
   directions?: import('./exploration.js').Direction[];
   intent?: import('./intent.js').Intent;
   thinking: string;
@@ -175,6 +178,9 @@ export interface ProjectLink {
 }
 
 export interface SessionRecord {
+  mapTitle?: string;
+  /** Original purpose clarification, kept outside generated fragments for remapping. */
+  intake?: {question:string;answer:string};
   outputLanguage?: import('./output-language.js').OutputLanguage;
   directions?: import('./exploration.js').Direction[];
   intent?: import('./intent.js').Intent;
@@ -233,6 +239,8 @@ export interface ExportAdapter {
 }
 
 export interface SavedTemplate {
+  mapTitle?: string;
+  intake?: SessionRecord['intake'];
   outputLanguage?: import('./output-language.js').OutputLanguage;
   intent?: import('./intent.js').Intent;
   scenario?: SessionRecord['scenario'];

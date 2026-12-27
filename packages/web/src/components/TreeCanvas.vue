@@ -47,7 +47,7 @@ import {
   type PositionedNode,
 } from '@/utils/treeLayout';
 
-const props = defineProps<{previewOpen:boolean;focusMap:()=>boolean}>();
+const props = defineProps<{previewOpen:boolean;canLocate?:boolean;focusMap:()=>boolean}>();
 const emit = defineEmits<{
   (e: 'generate-prompt'): void;
   (e: 'optimize-original'): void;
@@ -190,14 +190,7 @@ function tryExample(){
   nextTick(fitToView);
 }
 
-// Subtle branch accent dots (restrained, clean)
-const BRANCH_DOTS = [
-  'bg-emerald-500',
-  'bg-sky-500',
-  'bg-violet-500',
-  'bg-amber-500',
-  'bg-rose-500',
-];
+const BRANCH_COLORS = ['#059669','#0284c7','#8b5cf6','#d97706','#e11d48'];
 
 const viewportRef = ref<HTMLDivElement | null>(null);
 const panX = ref(24);
@@ -228,6 +221,8 @@ const { isSupported: voiceSupported, isListening, toggleListening } = useVoiceIn
 );
 
 const rootTitle = computed(() => {
+  const title = activeSession.value.mapTitle?.trim();
+  if (title) return title;
   const raw = activeSession.value.rawInput.trim();
   if (!raw) return en.value ? 'My idea' : '我的想法';
   return raw
@@ -235,9 +230,22 @@ const rootTitle = computed(() => {
     .split(/[，。；,;\n]/)[0].slice(0, 18) || raw.slice(0, 12);
 });
 
+const originalIdea = computed(() => {
+  const {rawInput, intake} = activeSession.value;
+  return intake?.answer ? [rawInput, '', intake.question, intake.answer].join('\n') : rawInput;
+});
+
 const displayedTree = computed(() => previewTree.value.length ? previewTree.value : activeSession.value.tree);
 const mapMode = computed(() => (activeSession.value.layout ?? (activeSession.value.scenario==='idea' ? 'map':'tree'))==='map');
-const layout = computed(() => (mapMode.value ? computeMindMapLayout : computeHorizontalTreeLayout)(rootTitle.value, displayedTree.value));
+const viewWidth=ref(0), viewHeight=ref(0);
+function canvasSpace(width: number, height: number) {
+  const top = activeSession.value.project ? 120 : width < 640 ? 106 : 80;
+  const bottom = width <= 960 && !props.previewOpen ? 130 : 82;
+  return {width: width - 56, height: Math.max(160, height - top - bottom), top};
+}
+const layout = computed(() => mapMode.value
+  ? computeMindMapLayout(rootTitle.value, displayedTree.value, canvasSpace(viewWidth.value, viewHeight.value))
+  : computeHorizontalTreeLayout(rootTitle.value, displayedTree.value));
 const {placed, changes, chosen, pending, busy, scope, cancel, propose, apply, impact, reviewed, reviewImpact} = useMapEdits(()=>emit('need-api-key'));
 const {enabled:impactEnabled, state:impactState, detail:impactDetail, suggestions:impacts}=impact;
 const autoImpact=ref(true);
@@ -270,7 +278,6 @@ const related = computed(()=>new Set(activeSession.value.relations.filter(r=>[r.
 const impactTargets = computed(()=>new Set(impacts.value.map(({change,sourceId}) =>
   change.kind==='link' && change.id===sourceId ? change.to : change.id)));
 const affected = computed(()=>changes.value.length ? new Set(changes.value.flatMap(c=>c.kind==='link'?[c.id,c.to]:[c.id])) : impactTargets.value);
-const viewWidth=ref(0), viewHeight=ref(0);
 const cardStyle = computed(()=>{
   const n=position.value;
   if (!n) return {};
@@ -490,23 +497,20 @@ function fitToView() {
   const right = Math.max(...nodes.map(n => n.x + n.width), ...arcs.map(a => a.labelX + 72));
   const top = Math.min(...nodes.map(n => n.y), ...arcs.map(a => a.labelY - 18));
   const bottom = Math.max(...nodes.map(n => n.y + n.height), ...arcs.map(a => a.labelY + 18));
-  const topSafe = activeSession.value.project ? 120 : 80;
-  const bottomSafe = vw <= 960 && !props.previewOpen ? 130 : 82;
-  const usableH = Math.max(160, vh - topSafe - bottomSafe);
+  const {top:topSafe, height:usableH, width:usableW} = canvasSpace(vw, vh);
   const minScale = activeSession.value.project ? 0.65 : vw < 600 ? 0.28 : 0.42;
   // Leave space for the first question on a compact map. It should not push
   // the original idea offscreen or sit on top of the selected node.
   const question = position.value;
   const reserve = vw>=850 && nodes.length<=4 && question && card.value?.clarification?.status==='pending' ? 364 : 0;
   const offset = question && question.x+question.width/2 < (left+right)/2 ? reserve : 0;
-  const fit = Math.min(1, (vw - reserve - 56) / (right-left), usableH / (bottom-top));
+  const fit = Math.min(1, (usableW - reserve) / (right-left), usableH / (bottom-top));
   scale.value = Math.max(minScale, Math.floor(fit * 100) / 100);
   panX.value = Math.round(offset+(vw - reserve - (left+right) * scale.value) / 2);
   panY.value = Math.round(topSafe + (usableH - (top+bottom) * scale.value) / 2);
 }
 
 let resizeObserver: ResizeObserver | null = null;
-let lastViewportWidth = 0;
 
 function handleCanvasKeydown(e: KeyboardEvent) {
   if (document.querySelector('dialog[open]')) return;
@@ -575,19 +579,23 @@ watch(
   }
 );
 
+// Final AI maps may replace a small clarification pair after the stream has
+// ended. Fit the replacement, including any new title and deeper branches.
+watch(() => activeSession.value.tree, () => {
+  if (cardId.value && !nodeById.value.has(cardId.value)) closeCard();
+  nextTick(fitToView);
+});
+
 watch(() => activeSession.value.id, () => { closeNodeSearch(); cancelLinking();toolsOpen.value=rootOpen.value=false;addingParentId.value=undefined;editingNodeId.value=null;cardId.value=null;instructions.value=Object.create(null);nextTick(fitToView); });
 
 onMounted(async () => {
   window.addEventListener('keydown', handleCanvasKeydown);
   if (viewportRef.value && typeof ResizeObserver !== 'undefined') {
-    lastViewportWidth = viewportRef.value.clientWidth;
     resizeObserver = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width ?? 0;
-      viewWidth.value=w;viewHeight.value=entries[0]?.contentRect.height ?? 0;
-      if (w > 0 && Math.abs(w - lastViewportWidth) > 40 && activeSession.value.tree.length > 0) {
-        lastViewportWidth = w;
-        fitToView();
-      }
+      const {width,height}=entries[0].contentRect;
+      viewWidth.value=width;
+      viewHeight.value=height;
+      if (width > 0 && height > 0 && displayedTree.value.length) fitToView();
     });
     resizeObserver.observe(viewportRef.value);
   }
@@ -674,7 +682,12 @@ function handleHeroKeydown(e: KeyboardEvent) {
 
 function toggleBranch(id:string) {
   toggleNodeExpand(id);
-  if (activeSession.value.project) nextTick(fitToView);
+  if (activeSession.value.project || mapMode.value) nextTick(fitToView);
+}
+
+function locatesPrompt(node: PositionedNode) {
+  return props.previewOpen && props.canLocate && activeSession.value.scenario === 'idea' &&
+    node.checked && !nodeById.value.get(node.id)?.pendingIdea;
 }
 
 function handleCardClick(node: PositionedNode) {
@@ -685,6 +698,10 @@ function handleCardClick(node: PositionedNode) {
       return;
     }
     cancelLinking();
+    return;
+  }
+  if (locatesPrompt(node)) {
+    selectNode(node.id);
     return;
   }
   if (activeSession.value.scenario !== 'project' && !props.focusMap()) return;
@@ -765,7 +782,7 @@ async function submitRefine() {
 <template>
   <div
     ref="viewportRef" style="container-type:inline-size"
-    class="relative h-full w-full overflow-hidden select-none pm-dot-grid"
+    class="relative h-full w-full overflow-clip select-none pm-dot-grid"
     :class="isPanning ? 'cursor-grabbing' : activeSession.tree.length ? 'cursor-grab' : ''"
     @pointerdown="handlePointerDown"
     @pointermove="handlePointerMove"
@@ -808,7 +825,7 @@ async function submitRefine() {
             </button>
           </div>
         </div>
-        <label v-if="!rewriting && hasValidModelConfig()" class="mt-3 flex justify-center gap-2 items-center text-xs text-[var(--text-secondary)] cursor-pointer"><input type="checkbox" v-model="autoImpact" class="accent-emerald-700" data-testid="impact-default"/>{{en?'After AI mapping, polish edits and check related ideas in one extra API call':'编辑后自动润色提示词、检查关联与启发新想法（额外 1 次请求）'}}</label>
+        <label v-if="!rewriting && hasValidModelConfig()" class="mt-3 flex justify-center gap-2 items-center text-xs text-[var(--text-secondary)] cursor-pointer"><input type="checkbox" v-model="autoImpact" class="accent-emerald-700" data-testid="impact-default"/>{{en?'Organize the map after the first clarification. Polish edits and check related ideas. One extra API call each time.':'首次确认需求后自动整理全图，编辑时润色并检查关联（每次额外 1 次请求）'}}</label>
         <p v-if="errorMessage" role="alert" class="mt-3 text-center text-xs text-rose-600">{{ errorMessage }}</p>
         <div class="entry-links">
           <button v-if="!rewriting" data-testid="example" @click="tryExample"><Music2/>{{en?'Explore an example':'体验播放器示例'}}</button>
@@ -850,11 +867,11 @@ async function submitRefine() {
       <ProjectBar v-if="activeSession.project" @focus="id => { showMatch(id); emit('inspect-node',id); }" @open="emit('open-workspace')" />
       <div v-else-if="activeSession.scenario!=='project' && (rootOpen || isDecomposing)"
         data-node-interactive="true"
-        class="absolute top-14 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 px-2 py-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-sm shadow-[0_2px_12px_rgba(0,0,0,0.04)] max-w-[520px] w-[calc(100%-24px)]"
+        class="absolute top-14 left-1/2 -translate-x-1/2 z-30 flex items-start gap-1.5 p-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[0_2px_12px_rgba(0,0,0,0.04)] max-w-[640px] w-[calc(100%-24px)]"
       >
-        <textarea rows="1" @wheel.stop
-          :value="activeSession.rawInput" readonly
-          class="flex-1 h-7 px-2 bg-transparent text-xs text-[var(--text-primary)] focus:outline-none min-w-0"
+        <textarea :rows="isDecomposing ? 1 : activeSession.intake?.answer ? 6 : 3" @wheel.stop
+          :value="originalIdea" readonly data-testid="original-idea" :aria-label="en?'Original idea and clarification':'最初的想法与澄清回答'"
+          class="flex-1 px-2 py-1 bg-transparent text-[13px] leading-5 text-[var(--text-primary)] min-w-0 max-h-[40vh] resize-y"
           @keydown="handleHeroKeydown"
         />
         <button
@@ -868,7 +885,7 @@ async function submitRefine() {
         </button>
         <button
           v-else
-          type="button"
+          type="button" data-testid="remap"
           class="h-7 px-2.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--border-hairline)] text-xs text-[var(--text-primary)] flex items-center gap-1 shrink-0 transition-colors"
           @click="triggerDecompose"
         >
@@ -1020,7 +1037,7 @@ async function submitRefine() {
             :key="edge.id"
             :d="edge.path"
             fill="none"
-            :stroke="edge.active ? ['#059669','#0284c7','#8b5cf6','#d97706','#e11d48'][edge.branchIndex%5] : 'var(--tree-edge-muted)'"
+            :stroke="edge.active ? BRANCH_COLORS[edge.branchIndex % BRANCH_COLORS.length] : 'var(--tree-edge-muted)'"
             :stroke-width="edge.active ? 1.75 : 1.25"
             :stroke-dasharray="edge.active ? undefined : '4 4'"
             stroke-linecap="round"
@@ -1103,8 +1120,8 @@ async function submitRefine() {
             @drop="onNodeDrop($event, node)"
           >
             <button type="button" class="min-w-0 text-left" @click.stop="activeSession.scenario==='project' ? emit('generate-prompt') : rootOpen=!rootOpen" :title="en?'View original idea':'查看最初的想法'">
-              <span class="block text-[13.5px] font-semibold truncate">{{ node.label }}</span>
-              <span class="block text-[10px] tabular-nums truncate">
+              <span class="line-clamp-2 text-[14px] leading-[19px] font-semibold [overflow-wrap:anywhere]" data-testid="map-title" :title="node.label">{{ node.label }}</span>
+              <span class="block text-[11px] tabular-nums opacity-80 mt-0.5">
                 {{ treeCounts.checked }}/{{ treeCounts.total }} {{ en?'selected':'已勾选' }}
               </span>
             </button>
@@ -1122,12 +1139,14 @@ async function submitRefine() {
           <div
             v-else
             :inert="previewTree.length > 0"
-            draggable="true" :data-node-id="node.id" :title="en?'Drag to move • Shift + drag to link':'拖动调整层级 · Shift + 拖动建立关系'"
+            draggable="true" :data-node-id="node.id" :title="locatesPrompt(node) ? (en?'Show in prompt · Double-click to rename':'点击定位提示词 · 双击修改名称') : (en?'Drag to move • Shift + drag to link':'拖动调整层级 · Shift + 拖动建立关系')"
             class="relative w-full h-full rounded-xl border px-3 py-1.5 flex items-center gap-2.5 cursor-pointer transition-all"
+            :style="{'--branch-color':BRANCH_COLORS[node.branchIndex % BRANCH_COLORS.length]}"
             :class="[
               nodeById.get(node.id)?.pendingIdea ? 'draft-node '+nodeById.get(node.id)?.pendingIdea : node.checked
                 ? 'bg-[var(--bg-surface)] border-[var(--border-strong)] hover:border-emerald-600 shadow-[0_2px_8px_rgba(0,0,0,0.05)]'
                 : 'bg-[var(--bg-surface)]/75 border-[var(--border-hairline)] opacity-60 hover:opacity-95 hover:border-[var(--border-strong)]',
+              node.hasChildren && node.checked && mapMode && !nodeById.get(node.id)?.pendingIdea ? 'branch-group' : '',
               affected.has(node.id) ? 'ring-4 ring-amber-300' : related.has(node.id) && selectedNodeId!==node.id ? 'ring-2 ring-sky-400/50' : '',
               selectedNodeId === node.id ? 'ring-2 ring-emerald-500/50 border-emerald-600' : '',
               expandingNodeId === node.id ? 'ring-2 ring-emerald-500/40' : '',
@@ -1182,12 +1201,14 @@ async function submitRefine() {
                 <div class="flex items-center gap-1.5 min-w-0">
                   <LockKeyhole v-if="nodeById.get(node.id)?.decision === 'locked'" class="w-3 h-3 shrink-0 text-[var(--text-secondary)]" />
                   <span
-                    v-else-if="node.depth === 1"
+                    v-else-if="node.depth === 1 && !nodeById.get(node.id)?.pendingIdea"
                     class="w-1.5 h-1.5 rounded-full shrink-0"
-                    :class="BRANCH_DOTS[node.branchIndex % BRANCH_DOTS.length]"
+                    style="background:var(--branch-color)"
                   />
                   <span
-                    class="text-[12.5px] truncate"
+                    :title="node.label"
+                    class="min-w-0 text-[13px] leading-[19px] line-clamp-2 [overflow-wrap:anywhere]"
+                    :style="{'-webkit-line-clamp': node.labelLines}"
                     :class="node.depth === 1 ? 'font-semibold text-[var(--text-primary)]' : 'font-medium text-[var(--text-primary)]'"
                   >
                     {{ node.label }}
@@ -1202,9 +1223,9 @@ async function submitRefine() {
                   <span v-else-if="nodeById.get(node.id)?.clarification?.status==='skipped'" class="shrink-0 text-[11px]">{{en?'Later':'稍后'}}</span>
                   <span v-else-if="!node.checked" class="shrink-0 text-[10px]">{{en?'Optional':'可选'}}</span>
                 </div>
-                <div class="text-[11px] text-[var(--text-secondary)] truncate mt-0.5"
-                  :title="nodeById.get(node.id)?.pendingIdea==='question' ? nodeById.get(node.id)?.clarification?.question : nodeById.get(node.id)?.idea || node.prompt || node.note">
-                  {{ nodeById.get(node.id)?.pendingIdea==='question' ? nodeById.get(node.id)?.clarification?.question : nodeById.get(node.id)?.idea || node.prompt || node.note || t('canvas.emptyPromptHint') }}
+                <div v-if="node.preview" class="text-[12px] leading-[17px] text-[var(--text-secondary)] mt-0.5 line-clamp-2 [overflow-wrap:anywhere]"
+                  :title="node.preview" :style="{'-webkit-line-clamp': node.previewLines}">
+                  {{ node.preview }}
                 </div>
               </template>
             </div>
@@ -1256,11 +1277,11 @@ async function submitRefine() {
 
       <div v-if="!linkingFromId && !isDecomposing" data-node-interactive="true" :class="activeSession.project?'top-16':'top-3'" class="absolute left-3 right-3 z-20 flex flex-wrap gap-2 text-xs pointer-events-none [&>button]:pointer-events-auto">
         <button data-testid="map-layout" class="map-chip" @click="toggleLayout">{{mapMode?(en?'Mind map':'思维导图'):(en?'Tree':'层级树')}} ⇄</button>
-        <button class="map-chip inline-flex gap-1.5 items-center" data-testid="impact-toggle" :aria-pressed="impactEnabled" :title="en?'Extra API call on edits or additions. Sends selected, unlocked fragments.':'修改或新增后额外调用 API，发送勾选、未锁定的节点片段。'" @click="impact.toggle"><span class="size-2 rounded-full" :class="impactEnabled?'bg-emerald-500':'bg-zinc-400'"/>{{activeSession.scenario==='idea'?(en?'Polish & check':'自动润色与关联'):(en?'Auto check':'自动检查关联')}} · {{impactEnabled?(en?'On':'开'):(en?'Off':'关')}}</button>
+        <button class="map-chip inline-flex gap-1.5 items-center" data-testid="impact-toggle" :aria-pressed="impactEnabled" :title="en?'The first clarification organizes the map. Each edit or addition checks selected, unlocked fragments. One extra API call each time.':'首次确认需求后整理全图。修改或新增时发送勾选、未锁定的节点片段。每次额外调用 1 次 API。'" @click="impact.toggle"><span class="size-2 rounded-full" :class="impactEnabled?'bg-emerald-500':'bg-zinc-400'"/>{{activeSession.scenario==='idea'?(en?'Polish & check':'自动润色与关联'):(en?'Auto check':'自动检查关联')}} · {{impactEnabled?(en?'On':'开'):(en?'Off':'关')}}</button>
         <ReferencePanel v-if="activeSession.scenario==='idea'" on-map :disabled="busy" @generate="triggerDecompose"/>
         <button v-if="questions.length" data-testid="map-questions" class="map-chip text-amber-700 dark:text-amber-300" @click="nextQuestion">{{en?'Questions':'待确认'}} · {{questions.length}}</button>
         <ExploreIdeas v-if="activeSession.scenario==='idea'" :disabled="busy || isDecomposing || !!changes.length" @need-api="emit('need-api-key')" @applied="nextTick(fitToView)"/>
-        <button v-if="thoughts.length" data-testid="map-thoughts" class="map-chip inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300" @click="nextThought"><Lightbulb class="size-3.5"/>{{en?'Ideas':'AI 建议'}} · {{thoughts.length}}</button>
+        <button v-if="thoughts.length" data-testid="map-thoughts" class="map-chip inline-flex items-center gap-1 text-sky-700 dark:text-sky-300" @click="nextThought"><Lightbulb class="size-3.5"/>{{en?'AI ideas':'AI 建议'}} · {{thoughts.length}}</button>
         <button v-if="issues.length" class="map-chip text-rose-600" @click="goTo(issues[0].from.id)">{{en?'Check links':'关系待核对'}} · {{issues.length}}</button>
       </div>
       <div v-if="impactState!=='idle' && !linkingFromId && !isDecomposing" :class="activeSession.project || viewWidth < 460?'top-28':'top-14'" class="absolute left-4 z-30 flex gap-2 items-center text-xs map-chip max-w-[90%]" data-node-interactive="true" data-testid="impact-status" aria-live="polite" :title="impactDetail">
@@ -1450,8 +1471,11 @@ async function submitRefine() {
 <style scoped>
 .map-chip{background:var(--bg-surface);padding:8px 12px;border:1px solid var(--border-hairline);border-radius:10px;box-shadow:0 2px 10px #13182008;cursor:pointer}
 .map-chip:hover{border-color:var(--border-strong)}
-.draft-node{background:var(--bg-surface);border-style:dashed}
-.draft-node.suggestion,.inspire{color:var(--accent-cheap);border-color:currentColor;background:var(--accent-cheap-soft)}
+.branch-group{background:color-mix(in srgb,var(--branch-color) 6%,var(--bg-surface))}
+.draft-node{background:color-mix(in srgb,currentColor 5%,var(--bg-surface));border-style:dashed}
+.draft-node.suggestion{color:#0369a1;border-color:#4198c6}
+:global(.dark) .draft-node.suggestion{color:#7dd3fc}
+.inspire{color:var(--accent-cheap);border-color:currentColor;background:var(--accent-cheap-soft)}
 .draft-node.question{color:#a15a0b;border-color:#d7a355}
 :global(.dark) .draft-node.question{color:#f6c675}
 .inspire{display:inline-flex;align-items:center;gap:4px;padding:6px 9px;border-radius:14px;font-size:12px;white-space:nowrap}

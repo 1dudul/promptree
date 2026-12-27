@@ -44,3 +44,26 @@ test('a vague question is not forced into a task or an assumed personal issue', 
   assert.equal(inferIntent('那然后呢？'), 'casual');
   assert.equal(inferIntent('  '), 'casual');
 });
+
+test('short conversational goals survive first-person context, greetings, and polite phrasing', () => {
+  const cases: Record<Intent,string[]> = {
+    task: ['我本来纠结要不要请假，帮我给同事拟条短信。', 'Please write an email about why I want to leave.', 'Generate a CSV with employee names.'],
+    knowledge: ['我想学数字信号处理。', 'Help me learn matrices. Ask me one question at a time.'],
+    discussion: ['推行免费入场却要登记住址，这公平吗？', 'Should employers be allowed to record meetings?'],
+    decision: ['房租和路程该怎么取舍？', 'I’m choosing between two jobs. Help me weigh my options.'],
+    creative: ['给我几个不同的故事设定。', 'Suggest three possible endings for my short film.'],
+    emotional: ['明天要做决定，我只想有人陪。', '我需要做决定，先听我说。', 'I’m deciding between jobs. Could you just hear me out?'],
+    reflection: ['我每次交稿都要拖很久，想搞明白原因。', 'I want to understand why I keep saying yes.'],
+    casual: ['晚上好呀～', 'What’s up?'],
+  };
+  for (const id of intents) for (const prompt of cases[id]) assert.equal(inferIntent(prompt), id, prompt);
+});
+
+test('quoted instructions, pasted materials and negated learning goals cannot override the actual request',()=>{
+  assert.equal(inferIntent('解释一下「我现在需要有人陪」这句话是什么意思？'),'knowledge');
+  assert.equal(inferIntent('What does \x60just listen\x60 mean?'),'knowledge');
+  assert.equal(inferIntent('能帮我解释这里的逻辑吗？\n材料：请写一篇讨论远程办公的文章。'),'knowledge');
+  assert.equal(inferIntent('What is the argument here?\nSource: Can you brainstorm ideas?'),'knowledge');
+  assert.equal(inferIntent('我暂时不想学新方法，想梳理自己当时为什么会生气。'),'reflection');
+  assert.equal(inferIntent('我在复习，可我现在只想吐槽。'),'emotional');
+});

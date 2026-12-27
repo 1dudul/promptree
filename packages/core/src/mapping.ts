@@ -4,6 +4,9 @@ import { assessRevision, personalClaimAdded, priorityBecameLimit, uncertaintyLos
 import { duplicatedVariables, revisionWarnings } from './fidelity.js';
 import { prepareExploration, purposeChoice } from './exploration.js';
 import { inferIntent, isIntent } from './intent.js';
+import { isPlaceholderMap, readMapTitle, tutoringGap, wantsQuestions } from './brief.js';
+import { isGuidedLearning } from './skills.js';
+import { narrowedPreference, repeatedScope, requestMethod } from './methods.js';
 import { allNodes, validateTree } from './graph.js';
 import { createNodeId, extractJsonObject, parseTreeDecomposeOutput, splitSections } from './parser.js';
 import type { ChatMessage, MapSource, TreeDecomposeResult } from './types.js';
@@ -22,12 +25,21 @@ export function checkedUrl(url?: string) {
   } catch { /* imported data may not be a URL */ }
 }
 
-function readMap(raw: string, input: string, sources: MapSource[], en: boolean, rewrite: boolean, answers: string[], existing: boolean, target?: OutputLanguage) {
+function readMap(raw: string, input: string, sources: MapSource[], en: boolean, rewrite: boolean, answers: string[], existing: boolean, target?: OutputLanguage, opening=false) {
   let text = raw.trim().replace(/^\uFEFF/,'');
   if (/^\[/.test(text)) {
     try { text = JSON.stringify({ nodes: JSON.parse(text) }); } catch { return; }
   }
-  const data = extractJsonObject(text);
+  let data = extractJsonObject(text);
+  // Some replies omit the closing brace of the short purpose object. Only
+  // accept an unambiguous repair that parses as a complete map, never a slice.
+  if (!data && !rewrite) {
+    const repaired=text.replace(/("purpose"\s*:\s*\{\s*"state"\s*:\s*"clear")(\s*,\s*"nodes"\s*:\s*\[)/,'$1}$2');
+    if(repaired!==text) {
+      const parsed=extractJsonObject(repaired);
+      if(Array.isArray(parsed?.nodes)) {data=parsed;text=repaired;}
+    }
+  }
   if (data && !Array.isArray(data.nodes) && !Array.isArray(data.tree)) {
     const root = data.tree ?? data.root ?? data;
     if (root && typeof root === 'object' && 'children' in root && Array.isArray(root.children)) {
@@ -38,7 +50,14 @@ function readMap(raw: string, input: string, sources: MapSource[], en: boolean, 
   const result = parseTreeDecomposeOutput(text,!rewrite,evidenceText,en,sources);
   if (!result.nodes.length) return;
   if (rewrite) return result;
-  result.intent = isIntent(data?.intent) ? data.intent : inferIntent(input);
+  const brief = opening ? [input,...answers].join('\n') : input;
+  const learning = isGuidedLearning(brief);
+  // The generated lesson is ordered prose. Hand-drawn links, if any, are
+  // merged separately by reconcileTree and never removed here.
+  if (learning && wantsQuestions(brief) && !sources.length) result.relations=[];
+  result.intent = isIntent(data?.intent) ? data.intent : inferIntent(brief);
+  const title=readMapTitle(data?.mapTitle);
+  if(title) result.mapTitle=title;
 
   const nodes = allNodes(result.nodes);
   const contest = input.length <= 70 && /(?:电赛|竞赛|考试).{0,15}[a-z0-9一二三四五六七八九十]\s*题/i.test(input.normalize('NFKC'));
@@ -110,6 +129,10 @@ function readMap(raw: string, input: string, sources: MapSource[], en: boolean, 
   if (!contest && !existing && !sources.length && !answers.length) {
     const checked=nodes.filter(n=>n.checked && !n.pendingIdea);
     purposeChoice(result,input,data?.purpose,en);
+    if (learning && result.nodes[1]?.openingQuestion) {
+      result.nodes[0].label=en?'Study goal':'学习目标';
+      result.nodes[1].label=en?'Study approach':'怎么复习';
+    }
     // A new clarification replaces unchecked suggestions. Preserve the supplied
     // translation of the single original idea, never an assumed answer.
     if (target && result.nodes[0]?.originalIdea===input && !nodes.includes(result.nodes[0]) && checked.length===1)
@@ -120,15 +143,39 @@ function readMap(raw: string, input: string, sources: MapSource[], en: boolean, 
     result.nodes.unshift({id:createNodeId(),label:en?'Original goal':'原始目标',idea:input,prompt:input,checked:true,expanded:true,children:[]});
   }
   const cross=target && (target==='both' || !matchesPromptLanguage(input,target));
+  const selectedText=allNodes(result.nodes).filter(n=>n.checked && !n.pendingIdea);
+  if (!cross && result.intent==='creative' && !sources.length && (!existing || opening)) {
+    for (const n of selectedText) {
+      if (narrowedPreference(brief,n.prompt)) return;
+      if (narrowedPreference(brief,n.label)) n.label=en?'Creative constraints':'创作限制';
+      if (n.idea && narrowedPreference(brief,n.idea)) n.originalIdea=n.idea=n.prompt;
+    }
+    if (result.mapTitle && narrowedPreference(brief,result.mapTitle)) delete result.mapTitle;
+  }
+  if (opening || (learning && !existing && !sources.length && !allNodes(result.nodes).some(n=>n.clarification))) {
+    if (isPlaceholderMap(selectedText.map(n=>n.label))) return;
+    const versions = target==='both' ? ['zh','en'] as const : [undefined];
+    for (const lang of versions) {
+      const complete=selectedText.map(n=>lang ? splitBilingual(n.prompt)?.[lang] : n.prompt).join('\n');
+      if (tutoringGap(brief,complete)) return;
+      if (opening && (complete.trim()===input.trim() || !complete.trim())) return;
+      if (opening && !cross && (personalClaimAdded(brief,complete) || priorityBecameLimit(brief,complete) || uncertaintyLost(brief,complete) || revisionWarnings(brief,complete).length)) return;
+    }
+  }
+  if (opening && !target) {
+    const combined = selectedText.map(n=>n.prompt).join('\n');
+    const actual=extractPromptVariables(combined), expected=extractPromptVariables(brief);
+    if (expected.length!==actual.length || expected.some(v=>!actual.includes(v)) || duplicatedVariables(brief,combined).length || duplicatedVariables(combined,brief).length) return;
+  }
   if (target) {
     const selected=allNodes(result.nodes).filter(n=>n.checked && !n.pendingIdea);
     if (!selected.length || selected.some(n=>!matchesPromptLanguage(n.prompt,target))) return;
-    const expected=extractPromptVariables(input);
+    const expected=extractPromptVariables(brief);
     for(const lang of target==='both' ? ['zh','en'] as const : [target] as const) {
       const whole=selected.map(n=>splitBilingual(n.prompt)?.[lang] ?? n.prompt).join('\n');
       const actual=extractPromptVariables(whole);
-      if (expected.length!==actual.length || expected.some(name=>!actual.includes(name)) || duplicatedVariables(input,whole).length || duplicatedVariables(whole,input).length) return;
-      if (cross && translationWarnings(input,whole).length) return;
+      if (expected.length!==actual.length || expected.some(name=>!actual.includes(name)) || duplicatedVariables(brief,whole).length || duplicatedVariables(whole,brief).length) return;
+      if (cross && translationWarnings(brief,whole).length) return;
     }
   }
   // Initial task prompts also copy from checked fragments. Missing literals or
@@ -160,20 +207,21 @@ function readMap(raw: string, input: string, sources: MapSource[], en: boolean, 
       const assessment=assessRevision(input,n.prompt,result.intent,en?'en':'zh',revisionWarnings(input,n.prompt));
       if (assessment.verdict==='review') n.prompt=n.idea=n.originalIdea=input;
     }
-    const expected = extractPromptVariables(input);
+    const expected = extractPromptVariables(brief);
     const message = allNodes(result.nodes).filter(n=>n.checked && !n.pendingIdea).map(n=>n.prompt).join('\n');
     if (!existing && !sources.length && !answers.length && checked.length>1 &&
         (personalClaimAdded(input,message) || uncertaintyLost(input,message) || revisionWarnings(input,message).length)) return;
     const actual = extractPromptVariables(message);
-    if (result.intent === 'knowledge' && !sources.length && !answers.length && input.length < 160) {
+    if (result.intent === 'knowledge' && !learning && !sources.length && !answers.length && input.length < 160) {
       // A short question must not be replaced with a scripted answer or an unsolicited lesson plan.
       const leading = /(?:先|直接|首先)(?:直接)?回答[“”"：: ]*(?:是|否|不|对|错|yes|no)|(?:first |directly )?answer ["“']?(?:yes|no)\b/i;
-      if ((!leading.test(input) && leading.test(message)) || message.length > Math.max(85,input.length * 3)) {
+      const budget=requestMethod(input,result.intent) ? Math.max(140,input.length*3) : Math.max(85,input.length*3);
+      if ((!leading.test(input) && leading.test(message)) || message.length > budget) {
         if (checked.length!==1 || checked[0].children.length || existing) return;
         checked[0].prompt=checked[0].idea=checked[0].originalIdea=input;
       }
     }
-    if (expected.length !== actual.length || expected.some(name => !actual.includes(name)) || duplicatedVariables(input,message).length) return;
+    if (expected.length !== actual.length || expected.some(name => !actual.includes(name)) || duplicatedVariables(brief,message).length) return;
   }
   // Only remove invalid prerequisites proposed in this response. Existing links
   // are reconciled afterwards and keep their normal validation warnings.
@@ -218,6 +266,9 @@ type MapParams = {
   en: boolean;
   rewrite: boolean;
   existing: boolean;
+  /** Recompose a temporary purpose picker, never discard a manually edited map. */
+  opening?: boolean;
+  singleAttempt?: boolean;
   outputLanguage?: OutputLanguage;
   request: (messages:ChatMessage[],attempt:number)=>Promise<{text:string;reason?:string}>;
 };
@@ -228,25 +279,37 @@ export async function generateMap(params: MapParams): Promise<{result:TreeDecomp
   const target=rewrite ? undefined : outputLanguage(params.outputLanguage);
   const allowPurpose = !existing && !sources.length && !params.answers?.length;
   let problem = '';
-  for (let attempt=0;attempt<2;attempt++) {
+  const recompose = !rewrite && (params.opening || isGuidedLearning(input) || (!existing && !sources.length && requestMethod(input)));
+  let overlap:TreeDecomposeResult|undefined;
+  for (let attempt=0;attempt<(params.singleAttempt?1:2);attempt++) {
     const instructions = attempt ? messages.map(m=>m.role==='system' ? {...m,content:m.content+
-      (target ? '\nRetry: produce compact JSON. Use just ONE checked node with no children for this draft. Keep a separate question if needed. Translate even when purpose is unclear. Keep labels separate. For both, supply prompt in English and promptZh in Chinese on each node. Preserve all numbers, quoted data, answer language, exclusions and exact {{variables}} once per original occurrence per version.' :
+      (overlap ? '\nRetry: the first node repeated restrictions from later nodes. Give only subject and requested outcome in the opening sentence. Move every boundary into the relevant later fragment once. The whole prompt must not appear in any one node.' :
+      recompose ? '\nRetry: write valid JSON. Preserve the original observation, including the exact frequency, feeling, consequence and pace in checked prompts. Keep all numbers, units, materials, exclusions, uncertainties, quotes, and literal {{variables}}. Leave unknowns unspecified, including exam type and grade. No new prohibitions. Use the requested schema and languages. For reflection copy the first personal sentence verbatim before inviting one specific instance. For learning honour the requested sequence.' :
+      target ? '\nRetry: produce compact JSON. Use just ONE checked node with no children for this draft. Keep a separate question if needed. Translate even when purpose is unclear. Keep labels separate. For both, supply prompt in English and promptZh in Chinese on each node. Preserve all numbers, quoted data, answer language, exclusions and exact {{variables}} once per original occurrence per version.' :
       '\nRetry: the previous response could not be used. Return one compact JSON object with nonempty nodes. Keep labels short. Include each literal {{variable}}, code block, quoted source, number, unit, prohibition and formatting restriction verbatim in the checked prompts. Copy the original in one checked node if splitting would lose anything. Use separate unchecked question nodes if evidence is missing. For a simple question copy it verbatim in one checked prompt. Never pre-answer it. No Markdown or prefatory text.') } : m) : messages;
     const {text,reason} = await params.request(instructions,attempt);
     if (reason === 'content_filter' || reason === 'refusal') throw Error(en?'The provider declined this request.':'服务商未接受此次请求。');
     const truncated=reason==='length' || reason==='max_tokens';
-    const result = !truncated && readMap(text,input,sources,en,rewrite,params.answers ?? [],existing,target);
+    const result = !truncated && readMap(text,input,sources,en,rewrite,params.answers ?? [],existing,target,params.opening);
     if (result) {
+      if (!params.singleAttempt && !target && allowPurpose && recompose &&
+          repeatedScope(input,allNodes(result.nodes).filter(n=>n.checked && !n.pendingIdea).map(n=>n.prompt))) {
+        if (attempt) return {result,notice:en?'Some constraints may appear in multiple branches.':'部分限制可能在多个分支重复，请核对。'};
+        overlap=result;
+        continue;
+      }
       const cited = allNodes(result.nodes).some(n=>n.evidence);
       const notice = sources.length && !cited ? (en?'No verified excerpts. Check the map against the sources.':'没有匹配到原文引句，请对照资料核实。') : '';
       return {result,notice};
     }
+    if (overlap) return {result:overlap,notice:en?'Some constraints may appear in multiple branches.':'部分限制可能在多个分支重复，请核对。'};
     problem = truncated ? (en?'Response truncated':'回复被截断') : !text.trim() ? (en?'Empty response':'模型回复为空') : (en?'Invalid map format':'回复格式异常');
     if (!target && !rewrite && !truncated && !existing) {
       const questions = collectQuestions(text);
       if (questions.length) return {result:localMap(input,questions,en,allowPurpose),notice:en?'Questions from the model. Answer and remap.':'模型返回了追问，补充后可重新拆解。'};
     }
   }
+  if (params.opening) throw Error(en?'Could not verify the new wording. Your answer was kept. Remap to retry.':'新稿未通过核对，原话和回答已保留。可从中心节点重新拆解。');
   if (target) throw languageError(en);
   if (existing) throw Error(problem + (en?' twice. Existing map preserved.':'，重试后仍不可用，已保留原图。'));
   if (rewrite) return { result:{nodes:splitSections(input),relations:[],thinking:''},notice:problem+(en?' · split locally':'，已按原文分段。') };

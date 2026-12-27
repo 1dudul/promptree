@@ -16,7 +16,7 @@ const columns = ['id', 'group', 'intent', 'lang', 'input', 'anchors', 'guidance'
 const groups = {basic:160, ambiguous:40, mixed:40, restraint:30, expression:30};
 const norm = s => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 function loadCases(suite='standard') {
-  const fixture={standard:'intents.tsv',pair:'answer-pairs.tsv',field:'field-pairs.tsv',global:'global.tsv',cross:'cross.tsv'}[suite];
+  const fixture={standard:'intents.tsv',pair:'answer-pairs.tsv',field:'field-pairs.tsv',global:'global.tsv',cross:'cross.tsv',practice:'practice.tsv'}[suite];
   const extra=suite!=='standard';
   const expectedGroup=suite==='field'?'pair':suite;
   const [header, ...rows] = readFileSync(new URL('../evals/'+fixture,import.meta.url),'utf8').trimEnd().split(/\r?\n/);
@@ -267,10 +267,10 @@ async function cloud(records, options, folder) {
       }
       const messages=withSkills(buildDecomposeTreeMessages({rawInput:text,language,outputLanguage,templateId:'feature'}),plan,'map');
       const {result,notice}=await generateMap({messages,input:text,sources:[],en:language==='en',outputLanguage,rewrite:false,existing:false,request});
-      const preview=previewPrompt({tree:result.nodes,rawInput:text,language,outputLanguage,scenario:'idea',intent:result.intent,relations:result.relations});
+      const preview=previewPrompt({tree:result.nodes,mapTitle:result.mapTitle,rawInput:text,language,outputLanguage,scenario:'idea',intent:result.intent,relations:result.relations});
       const questions=allNodes(result.nodes).flatMap(n=>n.clarification?.status==='pending'?[n.clarification]:[]);
       const directions=result.directions??[];
-      row.map={intent:result.intent,preview,notice,questions,directions,nodes:result.nodes,relations:result.relations};
+      row.map={intent:result.intent,mapTitle:result.mapTitle,preview,notice,questions,directions,nodes:result.nodes,relations:result.relations};
       if (fromMap) inspectDraft(row,preview);
       recordLanguage(row,'map',preview,!!notice);
       if(result.intent!==item.intent) row.flags.push('mapIntent');
@@ -347,6 +347,7 @@ if (!args.field && !args.global) {
   if (args.group==='pair' || ids.some(id=>id.startsWith('pair-'))) cases.push(...loadCases('pair'));
   if (ids.some(id=>id.startsWith('cross-'))) cases.push(...loadCases('cross'));
   if (ids.some(id=>id.startsWith('global-'))) cases.push(...loadCases('global'));
+  if (args.group==='practice' || ids.some(id=>id.startsWith('practice-'))) cases.push(...loadCases('practice'));
 }
 const records=select(cases,args).map(item=>{
   const hint=inferIntent(item.input);

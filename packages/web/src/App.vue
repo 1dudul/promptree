@@ -90,6 +90,7 @@ onUnmounted(() => {
         <div class="flex-1 min-w-0 min-h-0 relative">
           <TreeCanvas
             :preview-open="promptDrawerOpen"
+            :can-locate="output?.canLocate"
             :focus-map="() => output?.close() ?? true"
             @inspect-node="handleInspectNode"
 

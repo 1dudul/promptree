@@ -14,6 +14,18 @@ node packages/core/scripts/benchmark.mjs --ids decision-12,emotional-06 --stdout
 
 结果文件为 `output/studio/benchmark/<时间戳>-<进程号>/results.json`。默认目录受仓库忽略规则保护。`--stdout` 将完整 JSON 写到标准输出，不生成文件。`--group`、`--intent` 可先筛选样本。`--sample N` 利用固定种子打乱顺序，再优先抽取已选数量最少的意图，其次平衡题组。完整题集中抽 8 条可以覆盖八个意图，样例列表固定时相同种子可复现。抽样结果不等于线上总体表现。
 
+## 跨场景实测
+
+单独选用 practice.tsv 的 12 条中文样例，覆盖八种意图。第一条命令仅检查本地分类。第二条调用云端分别生成润色稿和导图，最多 36 次请求。第三条重新生成导图，拿原话和勾选节点组成的提示词各试答一次，再交换答案顺序评判，最多 72 次请求。两条云端命令都需要付费，密钥可在终端按提示隐藏输入。
+
+~~~sh
+node packages/core/scripts/benchmark.mjs --group practice
+node packages/core/scripts/benchmark.mjs --group practice --all --map --live
+node packages/core/scripts/benchmark.mjs --group practice --all --answers --answer-source map --max-requests 72 --live
+~~~
+
+逐条对照原始场景和容易出错的地方。检查勾选正文是否保留事实和限制，标题是否准确，取消一个分支后对应内容是否消失。复查真实回答中是否处理了边界情况。对倾诉和闲聊，保留原话通常是合理结果。相同提示词跳过成对试答，交换顺序后结论不一致的样本单列。同模型评审与少量人工案例都不能证明整体胜率。
+
 ## 真实模型回归
 
 ~~~sh

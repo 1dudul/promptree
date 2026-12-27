@@ -3,22 +3,28 @@
 <p align="center"><strong>在思维导图上理清想法，生成可以直接复制的中英文提示词。</strong></p>
 <p align="center">勾选你想保留的要求，逐段润色，再用同一份材料试跑原稿和新稿。</p>
 <p align="center">
-  <a href="https://github.com/1dudul/promptree/releases/tag/v0.5.0"><strong>下载 v0.5.0</strong></a> ·
+  <a href="https://github.com/1dudul/promptree/releases/tag/v0.6.0"><strong>下载 v0.6.0</strong></a> ·
   <a href="#生成第一份双语提示词">快速开始</a> ·
   <a href="#提示词优化">润色与试跑</a> ·
   <a href="README.en.md">English</a>
 </p>
 
-![v0.5.0 桌面版。左侧把论文写作要求拆为三个节点，右侧分别预览和复制中英文提示词](docs/images/v0.5.0-bilingual.png)
+![v0.6.0 桌面版。点选投放渠道变化的分支，预览中对应的提示词随之高亮](docs/images/v0.6.0-map.png)
 
-<p align="center"><sub>v0.5.0 桌面版实机截图 · 这份草稿由 DeepSeek 生成，使用模拟试点数据，不含真实用户数据。</sub></p>
+<p align="center"><sub>v0.6.0 实机截图 · 用 DeepSeek 和模拟数据生成导图。点选一个分支，右侧会高亮对应段落。</sub></p>
 
-| 平台 | [v0.5.0](https://github.com/1dudul/promptree/releases/tag/v0.5.0) · [SHA256SUMS.txt](https://github.com/1dudul/promptree/releases/download/v0.5.0/SHA256SUMS.txt) |
+| 平台 | [v0.6.0](https://github.com/1dudul/promptree/releases/tag/v0.6.0) · [SHA256SUMS.txt](https://github.com/1dudul/promptree/releases/download/v0.6.0/SHA256SUMS.txt) |
 | --- | --- |
-| Windows x64 | [安装版](https://github.com/1dudul/promptree/releases/download/v0.5.0/promptree-0.5.0-win-x64-setup.exe) · [便携版](https://github.com/1dudul/promptree/releases/download/v0.5.0/promptree-0.5.0-win-x64-portable.exe) |
-| macOS · Apple Silicon | [DMG](https://github.com/1dudul/promptree/releases/download/v0.5.0/promptree-0.5.0-mac-arm64.dmg) · [ZIP](https://github.com/1dudul/promptree/releases/download/v0.5.0/promptree-0.5.0-mac-arm64.zip) |
-| macOS · Intel | [DMG](https://github.com/1dudul/promptree/releases/download/v0.5.0/promptree-0.5.0-mac-x64.dmg) · [ZIP](https://github.com/1dudul/promptree/releases/download/v0.5.0/promptree-0.5.0-mac-x64.zip) |
-| Linux x64 | [AppImage](https://github.com/1dudul/promptree/releases/download/v0.5.0/promptree-0.5.0-linux-x64.AppImage) |
+| Windows x64 | [安装版](https://github.com/1dudul/promptree/releases/download/v0.6.0/promptree-0.6.0-win-x64-setup.exe) · [便携版](https://github.com/1dudul/promptree/releases/download/v0.6.0/promptree-0.6.0-win-x64-portable.exe) |
+| macOS · Apple Silicon | [DMG](https://github.com/1dudul/promptree/releases/download/v0.6.0/promptree-0.6.0-mac-arm64.dmg) · [ZIP](https://github.com/1dudul/promptree/releases/download/v0.6.0/promptree-0.6.0-mac-arm64.zip) |
+| macOS · Intel | [DMG](https://github.com/1dudul/promptree/releases/download/v0.6.0/promptree-0.6.0-mac-x64.dmg) · [ZIP](https://github.com/1dudul/promptree/releases/download/v0.6.0/promptree-0.6.0-mac-x64.zip) |
+| Linux x64 | [AppImage](https://github.com/1dudul/promptree/releases/download/v0.6.0/promptree-0.6.0-linux-x64.AppImage) |
+
+## v0.6.0 有什么变化
+
+“注册率上升，能说明新手引导有效吗？”如果你提到了投放渠道也变了，导图会把**怎样计算注册率**和**能否把变化归因于新手引导**分开。点选一个分支，在预览里核对它的措辞。展开 **对照我的原话**，可以一起查看最初的想法和补充回答。
+
+只说“想复习一门课”时，你可以先说明想要复习计划，还是希望 AI 带着你学。回答后，promptree 会把你的选择和原话一起整理成提示词。[查看完整更新](releases/v0.6.0.md)
 
 ## 生成第一份双语提示词
 
@@ -44,7 +50,7 @@
 
 **按意图润色。** promptree 区分任务、知识提问、观点讨论、决策、创意、情感交流、自我探索和闲聊。不同意图使用不同的五项评分标准，每项 0–20 分。例如，讨论看能否给不同观点留出空间，闲聊看语气是否自然、是否容易接话。
 
-**用 Skills 调整写法。** 内置规则覆盖编程、科研、写作、学习、创意、决策、情感和日常交流。案例库含 25 组共 50 条中英文示例。每次拆解或润色最多选用一条匹配的示例，单独评分不使用示例。点顶部 **Skills** 可以查看、导入或新建自己的 Markdown 规则。
+**用 Skills 调整写法。** 内置规则覆盖编程、科研、写作、学习、创意、决策、情感和日常交流。这八个领域共有 42 组中英文对照示例。每次拆解或润色最多选用一条匹配的示例，单独评分不使用示例。点顶部 **Skills** 可以查看、导入或新建自己的 Markdown 规则。
 
 **用回答检验改动。** 分数来自模型估计。点 **A/B 试跑**，给原稿和建议稿填入相同的测试值或材料。双语稿可选择试跑语言。先核对两份预览，再点 **开始试跑**。对照实际回答，决定保留原文还是采用润色稿。关闭窗口会清空试跑输入和回答。
 
